@@ -1,0 +1,1 @@
+# vyomaris-sred-management
