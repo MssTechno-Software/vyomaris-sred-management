@@ -1,0 +1,95 @@
+/** Joins that a backend would do in SQL: rows plus the related names and counts screens need. */
+import { ITEM_BY_NUMBER, STAGE_BY_KEY } from '@/config';
+import { canViewProject, canViewRequirement } from '@/domain/permissions';
+import { countRequirements, requirementStatus } from '@/domain/workflow';
+import { db } from './database';
+
+export const userRef = (id) => {
+  const user = id && db.get('users', id);
+  return user ? { id: user.id, name: user.name, jobTitle: user.jobTitle, roleId: user.roleId } : null;
+};
+/** The only client facts every project member sees. */
+export const clientRef = (id) => ({ id, name: db.get('clients', id)?.name ?? 'Removed client' });
+const projectRef = (id) => {
+  const project = id && db.get('projects', id);
+  return project ? { id: project.id, code: project.code, name: project.name, fiscalYear: db.get('fiscalYears', project.fiscalYearId)?.label } : null;
+};
+
+/* Scopes: what a document or note hangs off, in the shape domain/permissions expects. */
+export const requirementWithStage = (requirement) => ({
+  ...requirement, stageKey: db.get('documentationStages', requirement.documentationStageId).key,
+});
+export function entityScope(entityType, entityId) {
+  if (entityType === 'client') return { client: db.get('clients', entityId) };
+  if (entityType === 'idea') return { idea: db.get('projectIdeas', entityId) };
+  if (entityType === 'project') return { project: db.get('projects', entityId) };
+  if (entityType === 'requirement') {
+    const requirement = db.get('checklistRequirements', entityId);
+    return requirement ? { requirement: requirementWithStage(requirement), project: db.get('projects', requirement.projectId) } : {};
+  }
+  const note = db.get('notes', entityId);
+  return note ? { note, ...entityScope(note.entityType, note.entityId) } : {};
+}
+
+export const versionView = (version) => ({ ...version, uploadedBy: userRef(version.uploadedById) });
+
+/** A reference shows the current version of the client document it points to. */
+export function documentView(document) {
+  const source = document.sourceDocumentId ? db.get('documents', document.sourceDocumentId) : null;
+  return {
+    ...document,
+    currentVersion: versionView(db.get('documentVersions', (source ?? document).currentVersionId)),
+    isReference: Boolean(source),
+    reviewedBy: userRef(document.reviewedById),
+  };
+}
+export const documentsOf = (entityType, entityId) =>
+  db.list('documents', (doc) => doc.entityType === entityType && doc.entityId === entityId).map(documentView);
+
+function requirementView(requirement) {
+  const documents = documentsOf('requirement', requirement.id);
+  return {
+    ...requirementWithStage(requirement), documents, status: requirementStatus(requirement, documents),
+    commentCount: db.list('notes', (note) => note.entityType === 'requirement' && note.entityId === requirement.id).length,
+  };
+}
+export const requirementViewById = (id) => requirementView(db.get('checklistRequirements', id));
+
+/** The five stages, holding only the requirements this person may see. */
+export function stagesWithRequirements(access, project) {
+  const all = db.list('checklistRequirements', (r) => r.projectId === project.id).map(requirementWithStage);
+  const visible = all.filter((r) => canViewRequirement(access, project, r)).map(requirementView);
+  return db.list('documentationStages', (stage) => stage.projectId === project.id)
+    .sort((a, b) => a.position - b.position)
+    .map((stage) => {
+      const requirements = visible.filter((r) => r.stageKey === stage.key).sort((a, b) => a.position - b.position);
+      const numbers = [...new Set(requirements.map((r) => r.itemNumber))].sort((a, b) => a - b);
+      return {
+        ...stage, label: STAGE_BY_KEY[stage.key].label, requirements, counts: countRequirements(requirements),
+        items: numbers.map((number) => ({ number, title: ITEM_BY_NUMBER[number].title, requirements: requirements.filter((r) => r.itemNumber === number) })),
+        restrictedCount: all.filter((r) => r.stageKey === stage.key).length - requirements.length,
+      };
+    });
+}
+
+export function projectView(access, project) {
+  const stages = stagesWithRequirements(access, project);
+  return {
+    ...project,
+    client: clientRef(project.clientId),
+    fiscalYear: { id: project.fiscalYearId, label: db.get('fiscalYears', project.fiscalYearId)?.label ?? 'Removed' },
+    manager: userRef(project.managerId),
+    continues: projectRef(project.continuesProjectId),
+    team: db.list('employeeAssignments', (a) => a.projectId === project.id).map((assignment) => ({ ...assignment, user: userRef(assignment.userId) })),
+    stages: stages.map(({ requirements, items, ...stage }) => stage),
+    progress: countRequirements(stages.flatMap((stage) => stage.requirements)),
+  };
+}
+
+export const visibleProjects = (access) => db.list('projects', (project) => canViewProject(access, project));
+
+export const ideaView = (idea) => ({
+  ...idea, client: clientRef(idea.clientId), submittedBy: userRef(idea.submittedById), decidedBy: userRef(idea.decidedById),
+  project: projectRef(idea.projectId), documents: documentsOf('idea', idea.id),
+  noteCount: db.list('notes', (note) => note.entityType === 'idea' && note.entityId === idea.id).length,
+});

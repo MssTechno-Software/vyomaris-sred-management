@@ -1,0 +1,68 @@
+/* Sign in: an open binder in bottle green. It has its own colours, set here and used nowhere else. */
+.login {
+  --ink: #11231e;
+  --cloth: #0e3f36;
+  --marigold: #f0ae1d;
+  --text: var(--ink);
+  --text-2: #435650;
+  --text-3: #5b6e68;
+  --border: #d3ddd9;
+  --border-strong: #a9bab4;
+  --subtle: #f6f9f8;
+  --accent: #0b6b55;
+  --accent-hover: #08523f;
+  --accent-soft: #dcefe8;
+  --radius-s: 5px;
+  min-height: 100dvh; display: grid; grid-template-columns: 1.15fr 1fr; color: var(--ink); font-size: 1rem; line-height: 1.45;
+}
+.login-cover { position: relative; display: flex; flex-direction: column; padding: 40px 0 0 56px; background: #f8fbfa; overflow: hidden; }
+/* The cover is light because the lettering of the logo is dark green. The folders carry the colour. */
+.login-brand { width: 270px; }
+.login-brand img { width: 100%; height: auto; }
+.login-cover h1 { max-width: 13ch; margin: clamp(36px, 9vh, 96px) 40px 40px 0; font-size: clamp(2.125rem, 3.9vw, 3.5rem); font-weight: 680; line-height: 1.08; letter-spacing: -.035em; color: var(--cloth); }
+.login-binder { position: relative; flex: 1; min-height: 350px; }
+.login-binder li { position: absolute; left: calc(var(--i) * 26px); right: -10px; top: calc(var(--i) * 54px); height: 600px; margin-top: 34px; border-radius: 0 10px 0 0; background: color-mix(in srgb, #4f9a86 calc(var(--i) * 18%), var(--cloth)); color: #fff; animation: file .5s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--i) * 60ms); }
+.login-binder li:last-child { background: var(--marigold); color: var(--ink); }
+.login-binder span { position: absolute; left: 0; top: 0; translate: 0 -34px; height: 35px; padding: 7px 22px 0 16px; border-radius: 9px 9px 0 0; background: inherit; font-size: .9375rem; font-weight: 600; white-space: nowrap; }
+@keyframes file { from { transform: translateY(90px); } }
+
+/* The desk beside the binder: a loose sheet with its own tab, lying on another one. */
+.login-desk { display: grid; align-content: center; justify-content: center; grid-template-columns: minmax(0, 440px); gap: 36px; padding: 40px 32px; background: #e3eeea; }
+.login-sheet { position: relative; margin-top: 38px; }
+.login-sheet::before { content: ''; position: absolute; inset: 14px -14px -14px 14px; border-radius: 0 14px 14px 14px; background: #bcd8cf; }
+.login-sheet::after { content: ''; position: absolute; top: 44px; right: -24px; width: 10px; height: 56px; border-radius: 0 6px 6px 0; background: var(--marigold); }
+.login-tab { position: absolute; left: 0; top: -37px; height: 38px; padding: 8px 24px 0 28px; border-radius: 10px 10px 0 0; background: var(--surface); font-size: 1rem; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
+.login-sheet form { position: relative; display: grid; gap: 18px; padding: 28px 28px 32px; border-radius: 0 14px 14px 14px; background: var(--surface); box-shadow: 0 18px 40px -18px rgb(14 63 54 / .35); }
+.login-welcome { color: var(--text-2); }
+.login-welcome strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: 1.75rem; font-weight: 680; line-height: 1.2; letter-spacing: -.03em; }
+.login-field { position: relative; }
+.login-field > svg { position: absolute; z-index: 1; left: 14px; top: calc(1.45rem + 21px); color: var(--text-3); pointer-events: none; }
+.login-field:focus-within > svg { color: var(--accent); }
+.login-field .input { min-height: 48px; padding-left: 42px; background: var(--subtle); }
+.login-field .input:focus { background: var(--surface); }
+.login-sheet form > .button { min-height: 48px; margin-top: 4px; font-size: 1rem; }
+.demo-accounts h3 { font-size: 1rem; }
+.demo-accounts p { margin: 2px 0 14px; color: var(--text-2); font-size: .9375rem; }
+.demo-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.demo-roles button { display: grid; align-content: start; gap: 3px; padding: 14px; border: 1px solid transparent; border-radius: 10px; background: rgb(255 255 255 / .72); line-height: 1.35; text-align: left; transition: background var(--fast), border-color var(--fast); }
+.demo-roles button:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+.demo-roles svg { margin-bottom: 8px; color: var(--accent); }
+.demo-roles strong { font-size: .9375rem; font-weight: 600; }
+.demo-roles span { color: var(--text-2); font-size: .8125rem; }
+@media (max-width: 900px) {
+  .login { grid-template-columns: 1fr; }
+  .login-desk { align-content: start; padding: 32px 28px 40px 20px; }
+  .login-cover { padding: 24px 0 0 24px; min-height: 330px; }
+  .login-brand { width: 190px; }
+  .login-cover h1 { margin: 28px 24px 24px 0; max-width: 18ch; font-size: 1.875rem; }
+  .login-binder { min-height: 150px; }
+  .login-binder li { top: calc(var(--i) * 40px); left: calc(var(--i) * 18px); }
+  .login-binder li:nth-child(n+4) { display: none; }
+}
+@media (max-width: 480px) {
+  .login-sheet form { padding: 24px 20px 26px; }
+  .login-tab { padding-left: 20px; }
+  .demo-roles { grid-template-columns: 1fr; }
+  .demo-roles button { grid-template-columns: 20px 1fr; column-gap: 12px; }
+  .demo-roles svg { grid-row: span 2; align-self: center; margin: 0; }
+}

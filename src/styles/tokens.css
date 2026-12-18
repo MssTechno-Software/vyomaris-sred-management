@@ -1,0 +1,53 @@
+:root {
+  /* Surfaces */
+  --bg: #f7f8fa;
+  --surface: #fff;
+  --subtle: #f1f4f6;
+  --border: #e5e9ed;
+  --border-strong: #cbd3db;
+  --sidebar-bg: #fff; /* light, because the lettering of the logo is dark green */
+  --on-dark-2: #a3b1c0;
+
+  /* Text. --text-2 is for white surfaces, --text-3 keeps its contrast on grey ones. */
+  --text: #17212b;
+  --text-2: #64748b;
+  --text-3: #55647a;
+
+  --accent: #087f6e;
+  --accent-hover: #06695c;
+  --accent-soft: #e8f4f1;
+
+  /* Status: a solid colour for marks, an ink for text and a tint for fills */
+  --success: #16805d;
+  --success-ink: #0f684b;
+  --success-tint: #e6f3ed;
+  --warning: #d99a22;
+  --warning-ink: #835500;
+  --warning-tint: #fbf2df;
+  --error: #c34452;
+  --error-ink: #a73341;
+  --error-tint: #fbebed;
+  --info: #477ba6;
+  --info-ink: #33628b;
+  --info-tint: #e9f0f6;
+
+  /* Type: one family, six sizes, three weights */
+  --font: 'Inter Variable', system-ui, sans-serif;
+  --size-xs: .75rem;
+  --size-s: .8125rem;
+  --size-m: .875rem;
+  --size-l: 1rem;
+  --size-xl: 1.375rem;
+  --size-2xl: 1.75rem;
+  --regular: 400;
+  --medium: 500;
+  --semibold: 600;
+
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --shadow-card: 0 1px 2px rgb(23 33 43 / .05);
+  --shadow-pop: 0 12px 32px -6px rgb(23 33 43 / .2), 0 2px 6px rgb(23 33 43 / .07);
+  --fast: .14s ease;
+  --sidebar: 240px;
+}
