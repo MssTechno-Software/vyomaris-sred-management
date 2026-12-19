@@ -6,24 +6,6 @@
 .figures strong { font-size: var(--size-xl); line-height: 1.3; letter-spacing: -.015em; color: var(--text); font-variant-numeric: tabular-nums; }
 .figures .tone-error strong { color: var(--error-ink); }
 
-.dashboard-more { margin-top: 28px; }
-.register { min-width: 960px; }
-.register th, .register td { padding-inline: 16px; }
-.register tr > :first-child { padding-left: 20px; }
-.register thead th { white-space: normal; vertical-align: bottom; line-height: 1.4; }
-.register thead th:not(:first-child, :last-child) { width: 14%; }
-.register tbody th { min-width: 210px; }
-.register td:last-child { white-space: nowrap; }
-.register-cell { display: grid; gap: 5px; padding: 6px 8px; margin: 0 -8px; border: 1px solid transparent; border-radius: var(--radius-s); color: var(--text-2); font-size: var(--size-xs); font-weight: var(--regular); }
-.register-cell:hover { background: var(--subtle); color: var(--text); text-decoration: none; }
-.register-cell.is-current { border-color: #a9cfc8; background: var(--accent-soft); color: var(--accent-hover); font-weight: var(--medium); }
-.workload { padding: 0 20px 14px; }
-.workload li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 3px 12px; align-items: center; padding: 8px 0; }
-.workload .avatar { grid-row: span 2; }
-.workload .muted { font-size: var(--size-s); text-align: right; }
-.workload-bar { height: 5px; border-radius: 3px; background: #e9edf1; overflow: hidden; }
-.workload-bar i { display: block; height: 100%; background: var(--info); }
-.workload li > strong { text-align: right; line-height: 1; font-variant-numeric: tabular-nums; }
 .project-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: baseline; padding: 13px 20px 15px; border-top: 1px solid var(--border); }
 .project-lines .is-wide, .project-lines .stage-progress { grid-column: 1 / -1; }
 .project-lines .stage-progress { margin-top: 6px; }
