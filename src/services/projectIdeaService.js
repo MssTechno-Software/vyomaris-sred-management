@@ -1,9 +1,11 @@
 import { IDEA_STATUS, IDEA_STATUS_BY_ID, NOTE_VISIBILITY, PERMISSION } from '@/config';
 import { db } from '@/data/mock/database';
-import { logActivity, mockAction, pick, requireAllowed, requireFound, requireNoConflict, requireValid } from '@/data/mock/mockAction';
+import { logActivity, pick, requireAllowed, requireFound, requireNoConflict, requireValid } from '@/data/mock/mockAction';
+import { readAction, writeAction } from '@/data/source';
+import { rpc } from '@/data/supabase/client';
 import { ideaView, projectView } from '@/data/mock/views';
 import { canViewClient, canViewIdea, hasPermission } from '@/domain/permissions';
-import { validateIdea } from '@/domain/validation';
+import { validateIdea, validateProject } from '@/domain/validation';
 import { ok } from '@/lib/result';
 import { createProjectRecord } from './projectService';
 
@@ -17,12 +19,12 @@ function requireOpenIdea(id) {
 }
 
 export const projectIdeaService = {
-  getIdeas: mockAction((access, { clientId, status } = {}) =>
+  getIdeas: readAction(['projectIdeas', 'projects', 'documents', 'documentVersions', 'notes'], ({ access, db, views }, { clientId, status } = {}) =>
     db.list('projectIdeas', (idea) => canViewIdea(access, idea)
       && (!clientId || idea.clientId === clientId) && (!status || idea.status === status))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(ideaView)),
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(views.ideaView)),
 
-  createIdea: mockAction((access, data) => {
+  createIdea: writeAction((access, data) => {
     requireAllowed(hasPermission(access, PERMISSION.IDEA_SUBMIT));
     const client = requireFound('clients', data.clientId, 'client');
     requireAllowed(canViewClient(access, client), 'You do not have access to this client.');
@@ -33,31 +35,34 @@ export const projectIdeaService = {
     });
     logActivity(access, 'idea.created', target(idea), `added the idea ${idea.title}`);
     return ok(ideaView(idea), 'Idea added.');
+  }, async (data) => {
+    requireValid(validateIdea(data));
+    return ok(await rpc('save_idea', { p_id: null, p_data: pick(data, [...FIELDS, 'clientId']) }), 'Idea added.');
   }),
 
-  updateIdea: mockAction((access, id, data) => {
+  updateIdea: writeAction((access, id, data) => {
     requireAllowed(hasPermission(access, PERMISSION.IDEA_SUBMIT));
     const current = requireOpenIdea(id);
     requireValid(validateIdea({ ...current, ...data }));
     const idea = db.update('projectIdeas', id, pick(data, FIELDS));
     logActivity(access, 'idea.updated', target(idea), `updated the idea ${idea.title}`);
     return ok(ideaView(idea), 'Idea saved.');
-  }),
+  }, async (id, data) => ok(await rpc('save_idea', { p_id: id, p_data: pick(data, FIELDS) }), 'Idea saved.')),
 
-  updateIdeaStatus: mockAction((access, id, status) => {
+  updateIdeaStatus: writeAction((access, id, status) => {
     requireAllowed(hasPermission(access, PERMISSION.IDEA_DECIDE));
     requireOpenIdea(id);
     const idea = db.update('projectIdeas', id, { status, decidedById: access.user.id, decidedAt: new Date().toISOString() });
     const { label } = IDEA_STATUS_BY_ID[status];
     logActivity(access, `idea.${status}`, target(idea), `marked the idea ${idea.title} as ${label}`);
     return ok(ideaView(idea), `Idea marked as ${label}.`);
-  }),
+  }, async (id, status) => ok(await rpc('update_idea_status', { p_id: id, p_status: status }), `Idea marked as ${IDEA_STATUS_BY_ID[status].label}.`)),
 
   /**
    * One operation, so an idea can never be half converted. Notes are copied as private notes, so the
    * team does not suddenly see early client discussions. Attachments move without a second upload.
    */
-  convertIdeaToProject: mockAction((access, id, data) => {
+  convertIdeaToProject: writeAction((access, id, data) => {
     requireAllowed(hasPermission(access, PERMISSION.PROJECT_CREATE) && hasPermission(access, PERMISSION.IDEA_DECIDE));
     const idea = requireOpenIdea(id);
     requireNoConflict(idea.status === IDEA_STATUS.REJECTED, 'This idea was rejected. Mark it as Potential or Approved first.');
@@ -69,5 +74,9 @@ export const projectIdeaService = {
     db.update('projectIdeas', id, { status: IDEA_STATUS.CONVERTED, projectId: project.id });
     logActivity(access, 'idea.converted', { entityType: 'project', entityId: project.id, projectId: project.id, clientId: idea.clientId }, `converted the idea ${idea.title} to ${project.code}`);
     return ok(projectView(access, project), `${project.code} created from the idea.`);
+  }, async (id, { clientId, ...data }) => {
+    requireValid(validateProject({ ...data, clientId: clientId || 'from the idea' }));
+    const project = await rpc('convert_idea', { p_id: id, p_data: data });
+    return ok(project, `${project.code} created from the idea.`);
   }),
 };

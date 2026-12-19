@@ -1,0 +1,5 @@
+project_id = "vyomaris-sred-management"
+
+# The function has no gateway check because the database checks the caller's token itself. See its handler.
+[functions.invite-person]
+verify_jwt = false

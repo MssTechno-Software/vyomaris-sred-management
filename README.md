@@ -3,9 +3,12 @@
 A React frontend for collecting, reviewing and handing over SR&ED documentation.
 Each project belongs to a client and a fiscal year, and has a checklist split into five stages.
 
-**This is a frontend-only prototype.** It runs on mock data in the browser. There is no server, no real
-authentication and no permanent file storage. The code is layered so that a backend can replace the mock data
-without redesigning the screens.
+It runs in one of two modes:
+
+- **Supabase**: real sign-in, a Postgres database whose own rules decide who sees what, and private file storage.
+- **Demo**: fictional data in the browser, with no server. For trying the app out and for tests.
+
+`VITE_DEMO_MODE` chooses. Without it, the app uses Supabase when a project is configured, and the demo otherwise.
 
 ## Run it
 
@@ -14,9 +17,52 @@ Needs Node.js 22.12 or newer.
 ```
 npm install
 npm run dev       # development server
-npm test          # service, permission and workflow tests
+npm test          # services in demo mode, and the database rules on a real Postgres
 npm run build     # production build in dist/
 ```
+
+## Set up Supabase
+
+The app needs the migrations, the Edge Function and one administrator. Nothing here needs a GitHub connection.
+
+1. **Settings.** Copy `.env.example` to `.env.local` and fill in the project URL and the *publishable* key.
+2. **Database.** Review `supabase/migrations`, then apply the four files in order:
+
+   ```
+   npx supabase login
+   npx supabase link --project-ref <project ref>
+   npx supabase db push --dry-run
+   npx supabase db push
+   ```
+
+   They only create new objects. They are written for a project without tables of the same names, and stop if one exists.
+3. **Sign-in settings**, in the dashboard under Authentication:
+   - Turn off **Allow new users to sign up**. A stranger who signs up gets no access anyway, but there is no reason to allow it.
+   - Set the **Site URL** to the app's address, and add `<address>/set-password` to the redirect URLs, also for `http://localhost:5173`.
+   - Set the minimum password length to 12, which is what the app asks for.
+   - Add your own **SMTP** server. The built-in one sends very few emails, and only to members of the Supabase organisation.
+4. **Invitations.** Deploy the function that emails new people. `APP_URL` is where the app runs, with commas between several:
+
+   ```
+   npx supabase secrets set APP_URL=https://sred.example.com,http://localhost:5173
+   npx supabase functions deploy invite-person
+   ```
+
+   Supabase gives the function its secret key. Do not copy that key anywhere.
+
+### The first administrator
+
+Nobody can make themselves an administrator through the app or its API, so the project owner does it once:
+
+1. In the dashboard, open Authentication, Users, **Add user**. Enter the person's email and a strong password, and confirm the email.
+2. In the SQL editor, run this with their details:
+
+   ```sql
+   select private.bootstrap_first_admin('person@example.com', 'Their Name', 'Managing Director');
+   ```
+
+It refuses to run again once an administrator exists. After that, administrators add everyone else, including other
+administrators, on the **Employees** page, and assign people to projects there or on a project's **Team** panel.
 
 ## Demo sign-in
 
@@ -54,12 +100,32 @@ supporting records it lists are therefore missing, not guessed. Add them in `src
 
 ## Permissions
 
-`src/domain/permissions.js` is the only place that decides access. Two layers apply:
+In Supabase mode **the database decides access**, in `supabase/migrations/20261218000200_access.sql`.
+`src/domain/permissions.js` holds the same rules so that the interface offers only what will work. Change both together.
+Two layers apply:
 
 1. The role permission is the most a role can do. Edit it on the **Permissions** page.
 2. On a project, people who cannot view every project also need a grant on their assignment: view, upload, edit, download,
    delete and review for each stage, plus the project actions in `src/config/access.js`. A project's manager has all of
    these grants. Confidential records always need a separate permission.
+
+Some limits are fixed, and the permission matrix cannot change them:
+
+- Employees never see a project they do not manage or are not assigned to.
+- Only administrators can add or change administrators, or edit the permission matrix.
+- One administrator always stays active.
+- Nobody can allow confidential records on a project without having that access themselves.
+- Leaving a project, or becoming inactive, ends access at once, including to one's own notes there.
+
+### How the database enforces this
+
+- Every table has row level security. Signed-in people get read access to the rows their policies allow, and nothing else.
+- No table accepts a direct write. Each change goes through a function in `20261218000300_operations.sql`, which checks
+  permission, validates, writes the activity log and does it all in one transaction.
+- The client name, fiscal year label and colleagues' names that everyone on a project sees come from
+  `private.reference_names()`. The full rows stay closed.
+- Files are in a private bucket. Policies check each path, and an earlier version needs the history permission.
+- A sign-in without an active profile can read nothing.
 
 ## Structure
 
@@ -69,15 +135,21 @@ src/
   models/       Entity types (JSDoc)
   domain/       Business logic: permission rules, workflow rules, validation. No React, no data access
   services/     The only way screens read or change data
-  data/mock/    Mock database, seed data, demo session and in-memory files
-  data/http/    HTTP client for the future backend. Nothing calls it yet
+  data/source.js   Chooses Supabase or the demo for every service
+  data/views.js    Joins rows into what screens need, for both
+  data/supabase/   Database calls, sign-in and file storage
+  data/mock/       Demo database, seed data, session and in-memory files
+  data/http/       HTTP client for a separate API. Nothing calls it
   hooks/        useServiceQuery, useServiceAction, useFilters
   context/      Signed-in person, toast messages
   components/   Reusable UI, grouped by feature
   pages/        One file per route
   lib/          Dates, formatting, response envelope, query client
   styles/       Design tokens first, then base, components, layout and pages
-tests/          Vitest tests that run against the services
+tests/          Vitest tests
+supabase/
+  migrations/   Tables, read policies, operations and storage rules, in that order
+  functions/    invite-person, the only code that uses a secret key
 ```
 
 Rules that keep the layers replaceable:
@@ -90,7 +162,7 @@ Rules that keep the layers replaceable:
 
 | Module | Responsibility |
 | --- | --- |
-| `authService` | Sign in and out, current user with permissions, session refresh, demo reset |
+| `authService` | Sign in and out, current user with permissions, password reset, demo reset |
 | `clientService` | Clients |
 | `fiscalYearService` | Fiscal years of a client |
 | `projectService` | Projects, project IDs, board stage, assignments and their access |
@@ -135,7 +207,9 @@ ActivityLog  records who did what, with clientId and projectId for filtering
 A requirement's status is not stored, except for Not Applicable. `domain/workflow.js` derives it from its documents, so
 the two can never disagree. A document with `sourceDocumentId` points to a client document instead of copying it.
 
-## Mock data and localStorage
+## Demo data and localStorage
+
+This section applies to demo mode only.
 
 `data/mock/seed.js` creates fictional data with dates relative to today. `data/mock/database.js` keeps it in memory and
 saves it after every change.
@@ -157,54 +231,48 @@ Copy `.env.example` to `.env.local`. Only `src/config/env.js` reads these values
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_API_BASE_URL` | Base URL of the future backend. Leave it empty for now |
+| `VITE_SUPABASE_URL` | Supabase project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key. It is meant to be public. Never use a secret or `service_role` key |
+| `VITE_API_BASE_URL` | Base URL of a separate API. Not used |
 | `VITE_APP_ENV` | `development`, `staging` or `production` |
-| `VITE_DEMO_MODE` | `false` hides demo sign-in buttons and the reset option. It does not connect a backend |
+| `VITE_DEMO_MODE` | `true` for demo data, `false` for Supabase. Set it to `false` in production |
 | `VITE_MOCK_LATENCY_MS` | Delay added to mock calls so loading states are visible |
 
 Everything prefixed with `VITE_` is visible in the browser. Never put secrets there.
 
-## Connecting a backend
+## Adding a service function
 
-Replace the inside of service functions and keep their names, arguments and returned data. The paths below are only examples;
-no endpoints exist yet.
+`data/source.js` has two helpers. A read is written once, because both modes give it the same kind of rows:
 
 ```js
-// Before: services/clientService.js
-getClientById: mockAction((access, id) => { /* reads the mock database */ }),
-
-// After
-getClientById: (id) => httpClient.get(`/clients/${id}`),
-createClient: (data) => httpClient.post('/clients', data),
+getClients: readAction(['clients', 'projects'], ({ access, db, views }, filters) => { /* db.list, db.get */ }),
 ```
 
-`mockAction` supplies `access` as the first argument. Screens never pass it, and an API works it out from the token.
-`httpClient` returns the same envelope, so hooks and components stay as they are.
+A write has a demo version and a database function, which must check permission itself:
 
-Suggested order:
+```js
+createClient: writeAction(
+  (access, data) => { /* changes the demo database */ },
+  async (data) => ok(await rpc('save_client', { p_id: null, p_data: data }), 'Client added.'),
+),
+```
 
-1. **Sign-in.** In `authService`, post the credentials, pass the access token to `setAccessToken()`, and return
-   `{ user, permissions, assignments }`. Keep the refresh token in an httpOnly cookie. Retrying a request after a token
-   refresh belongs in `httpClient` and is not written yet.
-2. **Reads**, one service at a time. Return the joined fields that screens use, as shown in `data/mock/views.js`.
-3. **Writes.** Return field errors with status 400 or 422 as `{ message, fields }`.
-4. **Files.** In `documentService`, send `FormData`, which `httpClient` already passes through as multipart. Store files in
-   private object storage and return short-lived signed URLs from `downloadService`. `fetch` does not report upload
-   progress, so use `XMLHttpRequest` or direct-to-storage uploads to drive the existing `onProgress` callback.
-5. **Delete `src/data/mock`** once nothing imports it, and set `VITE_DEMO_MODE=false`.
+Put schema changes in a new migration file. Never edit one that has been applied.
+`tests/supabase.test.js` runs all migrations on a real Postgres inside the test process, then checks what each role can reach.
 
-`tests/services.test.js` describes the behaviour the API needs to match.
+### Known limits
 
-### What the backend must do itself
-
-The permission checks here only decide what the interface offers. Anyone can change code and data in their own browser, so
-they are **not** security. The backend must independently check every permission and project assignment, validate every
-input, check uploaded file types and sizes, scan files, and write the activity log.
+- Uploaded files are not scanned for malware. File types are checked by name, and previews never run as web pages.
+- Upload progress moves per file. Files over the project's storage limit are refused; that limit is 50 MB on the free plan.
+- A sign-in email cannot be changed in the app.
+- Each read loads every row the person may see in the tables it needs. That suits a firm with hundreds of projects. Activity is
+  limited to the latest 5,000 entries.
+- Demo data is fictional, and is not copied to Supabase.
 
 ## Changing names and stages
 
 - Product name: `appName` in `src/config/env.js`, and the title in `index.html`. The logo is in `public/brand/` and needs a light background.
-- Stages, board columns and the standard checklist: `src/config/documentation.js`.
+- Stages, board columns and the standard checklist: `src/config/documentation.js`, and a new migration for `checklist_template`.
 - Statuses: `src/config/statuses.js`.
 - Sidebar entries: `src/components/layout/navigation.js`.
 - Colours and type: `src/styles/tokens.css`. The sign-in page has its own theme in `src/styles/login.css`.

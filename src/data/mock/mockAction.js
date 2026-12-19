@@ -6,7 +6,7 @@ import { mockSession } from './session';
 
 /** Operations that work without a signed-in user. */
 export const publicAction = (operation) => async (...args) => {
-  await new Promise((resolve) => { setTimeout(resolve, env.mockLatencyMs); });
+  if (env.demoMode) await new Promise((resolve) => { setTimeout(resolve, env.mockLatencyMs); });
   try {
     const result = await operation(...args);
     return result?.ok === true ? result : ok(result ?? null);
@@ -45,6 +45,7 @@ function requireAccess() {
   return access;
 }
 
+/* Checks shared by both data sources. */
 export function requireAllowed(allowed, message = 'You do not have permission to do this.') {
   if (!allowed) throw new ServiceError(ERROR_CODE.FORBIDDEN, message);
 }

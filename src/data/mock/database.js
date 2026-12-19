@@ -27,7 +27,7 @@ function newId(prefix) {
 
 export const db = {
   list: (table, predicate = () => true) => copy(tables[table].filter(predicate)),
-  get: (table, id) => copy(tables[table].find((item) => item.id === id) ?? null),
+  get: (table, id) => copy(tables[table]?.find((item) => item.id === id) ?? null),
   insert(table, prefix, fields) {
     const now = new Date().toISOString();
     const item = { id: newId(prefix), ...copy(fields), createdAt: now, updatedAt: now };

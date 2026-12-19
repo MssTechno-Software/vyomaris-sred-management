@@ -1,21 +1,21 @@
 import { CLIENT_STATUS, DOCUMENT_STATUS, IDEA_STATUS, PERMISSION, ROLE, USER_STATUS } from '@/config';
-import { db } from '@/data/mock/database';
-import { mockAction } from '@/data/mock/mockAction';
-import { entityScope, ideaView, projectView, stagesWithRequirements, userRef, visibleProjects } from '@/data/mock/views';
+import { PROJECT_TABLES, readAction } from '@/data/source';
 import { canReviewDocument, canUploadDocument, canViewClient, canViewIdea, hasPermission } from '@/domain/permissions';
 import { isActiveProject, isDueSoon, isOverdue, needsAttention, needsUpload } from '@/domain/workflow';
 
 /** Open items per employee. Without access to the employee list, only people on the caller's projects appear. */
-function workloadOf(access, projects) {
+function workloadOf({ access, db, views }, projects) {
   return db.list('users', (user) => user.roleId === ROLE.EMPLOYEE && user.status === USER_STATUS.ACTIVE).map((user) => {
     const own = projects.filter((project) => project.team.some((member) => member.userId === user.id));
-    return { user: userRef(user.id), projectCount: own.length, openItems: own.reduce((sum, { progress }) => sum + progress.pending + progress.revisionRequired, 0) };
+    return { user: views.userRef(user.id), projectCount: own.length, openItems: own.reduce((sum, { progress }) => sum + progress.pending + progress.revisionRequired, 0) };
   }).filter((entry) => entry.projectCount || hasPermission(access, PERMISSION.EMPLOYEE_VIEW)).sort((a, b) => b.openItems - a.openItems);
 }
 
 export const dashboardService = {
   /** Figures and work lists for all three dashboards, already limited to what the caller may see. */
-  getDashboard: mockAction((access) => {
+  getDashboard: readAction([...PROJECT_TABLES, 'clients', 'projectIdeas', 'users'], (context) => {
+    const { access, db, views } = context;
+    const { entityScope, ideaView, projectView, stagesWithRequirements, visibleProjects } = views;
     const projects = visibleProjects(access).filter(isActiveProject).map((project) => projectView(access, project))
       .sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
     const ids = new Set(projects.map((project) => project.id));
@@ -47,7 +47,7 @@ export const dashboardService = {
       },
       projects,
       tasks,
-      workload: workloadOf(access, projects),
+      workload: workloadOf(context, projects),
       openIdeas: db.list('projectIdeas', (idea) => idea.status === IDEA_STATUS.POTENTIAL && canViewIdea(access, idea)).map(ideaView),
     };
   }),

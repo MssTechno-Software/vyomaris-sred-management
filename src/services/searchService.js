@@ -1,7 +1,5 @@
 import { PERMISSION } from '@/config';
-import { db } from '@/data/mock/database';
-import { mockAction } from '@/data/mock/mockAction';
-import { clientRef, entityScope, visibleProjects } from '@/data/mock/views';
+import { PROJECT_TABLES, readAction } from '@/data/source';
 import { canViewClient, canViewIdea, canViewNote, documentAbilities, hasPermission } from '@/domain/permissions';
 
 const LIMIT = 5;
@@ -15,7 +13,8 @@ const excerpt = (body) => { const text = body.replace(/\*\*|^- /gm, '').replace(
 
 export const searchService = {
   /** @returns {{type:string, label:string, items:{id:string,title:string,subtitle:string,path:string}[]}[]} */
-  search: mockAction((access, query) => {
+  search: readAction([...PROJECT_TABLES, 'clients', 'fiscalYears', 'projectIdeas', 'users'], ({ access, db, views }, query) => {
+    const { clientRef, entityScope, visibleProjects } = views;
     const text = query.trim().toLowerCase();
     if (text.length < 2) return [];
     const hit = (...values) => values.join(' ').toLowerCase().includes(text);

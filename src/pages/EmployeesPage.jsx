@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FolderKanban, Pencil, UserCheck, UserPlus, UserX, Users } from 'lucide-react';
-import { PERMISSION, ROLE, ROLES, ROLE_BY_ID, USER_STATUS, USER_STATUSES, USER_STATUS_BY_ID } from '@/config';
+import { PERMISSION, ROLE, ROLES, ROLE_BY_ID, USER_STATUS, USER_STATUSES, USER_STATUS_BY_ID, env } from '@/config';
 import { PersonModal } from '@/components/employees/PersonModal';
 import { Button } from '@/components/ui/Button';
 import { PageHeader, Person, StatusBadge } from '@/components/ui/Display';
@@ -29,7 +29,7 @@ export function EmployeesPage() {
           action={editing.id ? (values) => employeeService.updateEmployee(editing.id, values) : employeeService.createEmployee}
           fields={[
             { name: 'name', label: 'Full name' },
-            { name: 'email', label: 'Email', type: 'email', half: true },
+            { name: 'email', label: 'Email', type: 'email', half: true, disabled: Boolean(editing.id) && !env.demoMode, hint: env.demoMode ? undefined : editing.id ? 'The sign-in email cannot be changed here.' : 'They get an email to choose a password.' },
             { name: 'phone', label: 'Phone', type: 'tel', half: true, optional: true },
             { name: 'jobTitle', label: 'Role or designation' },
             { name: 'roleId', label: 'Access role', type: 'select', half: true, options: toOptions(ROLES) },

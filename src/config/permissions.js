@@ -81,3 +81,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
 const LOCKED_GRANTS = [{ roleId: ROLE.ADMIN, permissionId: P.PERMISSION_MANAGE }];
 export const isLockedGrant = (roleId, permissionId) =>
   LOCKED_GRANTS.some((grant) => grant.roleId === roleId && grant.permissionId === permissionId);
+
+/** Grants that cannot be switched on. The database refuses them too. */
+export const isBlockedGrant = (roleId, permissionId) =>
+  (roleId === ROLE.EMPLOYEE && permissionId === P.PROJECT_VIEW_ALL) || (roleId !== ROLE.ADMIN && permissionId === P.PERMISSION_MANAGE);

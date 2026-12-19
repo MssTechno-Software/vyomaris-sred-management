@@ -16,9 +16,17 @@ export function LoginPage() {
   const [values, setValues] = useState({ email: '', password: '' });
   const [error, setError] = useState(null);
   const [isPending, setIsPending] = useState(false);
+  const [notice, setNotice] = useState('');
   useEffect(() => { document.title = `Sign in | ${env.appName}`; }, []);
   if (user) return <Navigate to={state?.from ?? '/dashboard'} replace />;
 
+  const requestReset = async () => {
+    setIsPending(true);
+    setError(null);
+    const result = await authService.requestPasswordReset(values);
+    if (result.ok) setNotice(result.message); else setError(result.error);
+    setIsPending(false);
+  };
   const signIn = async (credentials) => {
     setIsPending(true);
     setError(null);
@@ -47,6 +55,7 @@ export function LoginPage() {
           <form noValidate onSubmit={(event) => { event.preventDefault(); signIn(values); }}>
             <p className="login-welcome"><strong>Welcome back</strong>Pick up your projects where you left them.</p>
             {error && !error.fields && <p className="form-error" role="alert">{error.message}</p>}
+            {notice && <p role="status">{notice}</p>}
             <div className="login-field"><Mail size={18} aria-hidden />
               <Field label="Email" type="email" autoComplete="username" value={values.email} onChange={set('email')} error={error?.fields?.email} />
             </div>
@@ -54,6 +63,7 @@ export function LoginPage() {
               <Field label="Password" type="password" autoComplete="current-password" value={values.password} onChange={set('password')} error={error?.fields?.password} />
             </div>
             <Button variant="primary" type="submit" isLoading={isPending}>{isPending ? 'Signing in…' : 'Sign in'}</Button>
+            {!env.demoMode && <button type="button" className="text-button" disabled={isPending} onClick={requestReset}>Forgot your password?</button>}
           </form>
         </div>
         {env.demoMode && (

@@ -13,6 +13,11 @@ export const validateLogin = (d) => collect([
   ['email', blank(d.email), 'Enter your email address.'],
   ['password', blank(d.password), 'Enter your password.'],
 ]);
+export const validatePasswordReset = (d) => collect([['email', !EMAIL.test(d.email ?? ''), 'Enter a valid email, like name@company.com.']]);
+export const validateNewPassword = (d) => collect([
+  ['password', String(d.password ?? '').length < 12, 'Use at least 12 characters.'],
+  ['confirmation', d.password !== d.confirmation, 'The two passwords are different.'],
+]);
 export const validateClient = (d) => collect([
   ['name', blank(d.name), 'Enter the legal company name.'],
   ['contactEmail', !blank(d.contactEmail) && !EMAIL.test(d.contactEmail), 'Enter a valid email, like name@company.com.'],

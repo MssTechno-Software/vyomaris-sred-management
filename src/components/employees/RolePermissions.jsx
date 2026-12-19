@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { isLockedGrant } from '@/config';
+import { isBlockedGrant, isLockedGrant } from '@/config';
 import { Button } from '@/components/ui/Button';
 import { QueryBoundary } from '@/components/ui/States';
 import { useServiceAction, useServiceQuery } from '@/hooks/useService';
@@ -34,12 +34,13 @@ function Matrix({ roles, permissions, grants }) {
                     <th scope="row">{permission.label}</th>
                     {roles.map((role) => {
                       const isLocked = isLockedGrant(role.id, permission.id);
+                      const isBlocked = isBlockedGrant(role.id, permission.id);
                       const isChecked = draft[role.id].includes(permission.id);
                       const isChanged = isChecked !== grants[role.id].includes(permission.id);
                       return (
                         <td key={role.id} className={isChanged ? 'is-changed' : ''}>
-                          <label title={isLocked ? 'Always on, so an administrator can never be locked out' : undefined}>
-                            <input type="checkbox" checked={isChecked} disabled={isLocked || isPending} aria-label={`${role.label}: ${permission.label}`} onChange={() => toggle(role.id, permission.id)} />
+                          <label title={isLocked ? 'Always on, so an administrator can never be locked out' : isBlocked ? 'Never available to this role' : undefined}>
+                            <input type="checkbox" checked={isChecked} disabled={isLocked || isBlocked || isPending} aria-label={`${role.label}: ${permission.label}`} onChange={() => toggle(role.id, permission.id)} />
                           </label>
                         </td>
                       );

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { hasPermission } from '@/domain/permissions';
 import { useServiceQuery } from '@/hooks/useService';
@@ -12,6 +12,11 @@ const forgetData = (queryClient) => queryClient.removeQueries({ predicate: (quer
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
   const { data: access = null, isPending } = useServiceQuery(['access'], authService.getCurrentAccess, { staleTime: Infinity });
+
+  useEffect(() => authService.onSignedOut(() => {
+    queryClient.setQueryData(['access'], null);
+    forgetData(queryClient);
+  }), [queryClient]);
 
   const value = useMemo(() => ({
     access,
