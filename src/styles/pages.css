@@ -83,14 +83,38 @@ div.more { display: flex; align-items: center; justify-content: space-between; g
 .stage-current { color: var(--accent-hover); font-weight: var(--medium); }
 .stage-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; }
 .stage-header p { color: var(--text-3); }
-.item-number { margin-right: 10px; color: var(--text-2); font-weight: var(--medium); }
-.requirement { position: relative; padding: 14px 20px; border-top: 1px solid var(--border); transition: background var(--fast); }
-.requirement-head { display: flex; align-items: center; gap: 12px; }
+.checklist-group { container-type: inline-size; }
+.checklist-group .panel-header { padding-block: 10px; background: var(--bg); border-radius: inherit; }
+.group-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; width: 100%; min-height: 32px; overflow-wrap: anywhere; }
+.group-toggle:hover { color: var(--accent-hover); }
+.group-toggle[aria-expanded="false"] svg, .files-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.group-count, .item-number { color: var(--text-3); font-size: var(--size-xs); font-weight: var(--medium); }
+.item-number { margin-right: 10px; }
+.checklist-group summary { cursor: pointer; color: var(--accent-hover); font-weight: var(--medium); }
+.checklist-group details.panel-body { padding-block: 12px; border-top: 1px solid var(--border); }
+.checklist-group details p { margin-block: 8px; }
+.requirement { padding: 11px 20px; border-top: 1px solid var(--border); }
+.requirement-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.requirement-head .grow { overflow-wrap: anywhere; }
 .requirement-head h4 { font-weight: var(--medium); }
-.requirement-head .optional { margin-left: 8px; font-size: var(--size-s); }
-.requirement-head p { color: var(--text-2); }
+.requirement-meta, .requirement-meta span { display: flex; align-items: center; gap: 5px; }
+.requirement-meta { flex-wrap: wrap; margin-top: 3px; gap: 4px 10px; font-size: var(--size-xs); color: var(--text-3); font-weight: var(--medium); }
+.requirement-meta .optional { border-left: 1px solid var(--border-strong); padding-left: 10px; line-height: 1.2; }
+.requirement-meta .has-document { color: var(--success-ink); }
+.requirement-meta .needs-document { color: var(--warning-ink); }
+.requirement-head p { margin-top: 4px; color: var(--text-3); font-size: var(--size-s); }
 .requirement.is-na h4 { color: var(--text-2); }
-.requirement-files { display: grid; gap: 8px; margin-top: 10px; }
+.files-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 86px; min-height: 32px; border-radius: var(--radius-s); color: var(--accent-hover); font-size: var(--size-s); font-weight: var(--medium); }
+.files-toggle:hover, .files-toggle[aria-expanded="true"] { background: var(--accent-soft); }
+.requirement-files:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+@container (max-width: 580px) {
+  .group-toggle { grid-template-columns: auto minmax(0, 1fr); }
+  .group-count { grid-column: 2; }
+  .requirement-head .grow { flex-basis: 100%; }
+  .requirement-head .row-actions { margin-left: auto; }
+  .requirement-head { column-gap: 6px; }
+  .requirement-files .upload-extra { flex-wrap: wrap; }
+}
 .comment-count { display: inline-flex; align-items: center; gap: 4px; width: auto; min-width: 32px; padding: 0 7px; font-size: var(--size-xs); }
 
 /* Upload areas and documents */
@@ -194,9 +218,6 @@ div.more { display: flex; align-items: center; justify-content: space-between; g
   .facts-bar .is-wide { grid-column: 1 / -1; }
   .stage-nav button { padding: 9px 12px; }
   .requirement { padding-inline: 16px; }
-  .requirement-head { flex-wrap: wrap; }
-  .requirement-head .grow { flex-basis: 100%; }
-  .requirement-head .row-actions { margin-left: auto; }
   .document-row { flex-wrap: wrap; }
   .document-main { flex-basis: calc(100% - 110px); }
   .upload-hint { display: none; }

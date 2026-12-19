@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, Download, Info, ListPlus, Lock } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Check, ChevronDown, Download, Info, ListPlus, Lock } from 'lucide-react';
 import { QUESTIONNAIRE, QUESTIONNAIRE_SOURCE } from '@/config';
 import { Button, IconButton } from '@/components/ui/Button';
 import { FormModal } from '@/components/ui/FormModal';
@@ -62,19 +62,11 @@ export function Checklist({ stages, project, activeKey, onChange }) {
         {!isReadable(active) ? (
           <div className="panel"><EmptyState icon={Lock} title="You do not have access to this stage" message="Ask an administrator if you need to work on these documents." /></div>
         ) : (
-          <div className="stack">
+          <div className="stack" key={active.key}>
             {active.items.map((item) => (
-              <section key={item.number} className="panel">
-                <header className="panel-header is-nowrap">
-                  <h3><span className="item-number">Item {item.number}</span>{item.title}</h3>
-                  {canEditProject(access, project) && (
-                    <IconButton icon={ListPlus} label={`Add an entry to item ${item.number}`} onClick={() => setEditing({ itemNumber: item.number, isRequired: false })} />
-                  )}
-                </header>
-                <ul>
-                  {item.requirements.filter((entry) => !entry.isQuestionnaire).map((entry) => <RequirementItem key={entry.id} requirement={entry} project={project} onEdit={setEditing} />)}
-                </ul>
-              </section>
+              <ChecklistGroup key={item.number} number={item.number} title={item.title}
+                requirements={item.requirements.filter((entry) => !entry.isQuestionnaire)}
+                project={project} onEdit={setEditing} canAdd={canEditProject(access, project)} />
             ))}
             <Questionnaire requirements={active.requirements.filter((entry) => entry.isQuestionnaire)} project={project} onEdit={setEditing} />
           </div>
@@ -106,13 +98,46 @@ function describeStage({ counts, restrictedCount, requirements }) {
   return parts.filter(Boolean).join(', ');
 }
 
+function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd, children }) {
+  const [expanded, setExpanded] = useState(true);
+  const panelId = useId();
+  const applicable = requirements.filter((entry) => !entry.isNotApplicable);
+  const supplied = applicable.filter((entry) => entry.documents.length > 0).length;
+
+  return (
+    <section className="panel checklist-group">
+      <header className="panel-header is-nowrap">
+        <h3 className="grow">
+          <button type="button" className="group-toggle" aria-expanded={expanded} aria-controls={panelId}
+            onClick={() => setExpanded(!expanded)}>
+            <ChevronDown size={16} aria-hidden />
+            <span><span className="item-number">Item {number}</span>{title}</span>
+            <span className="group-count">
+              {applicable.length ? `${supplied} of ${applicable.length} with documents` : requirements.length ? 'None applicable' : 'No entries'}
+            </span>
+          </button>
+        </h3>
+        {canAdd && (
+          <IconButton icon={ListPlus} label={`Add an entry to item ${number}`}
+            onClick={() => { setExpanded(true); onEdit({ itemNumber: number, isRequired: false }); }} />
+        )}
+      </header>
+      <div id={panelId} hidden={!expanded}>
+        {children}
+        <ul>{requirements.map((entry) => <RequirementItem key={entry.id} requirement={entry} project={project} onEdit={onEdit} />)}</ul>
+      </div>
+    </section>
+  );
+}
+
 /** The SR&ED questionnaire of Item 4: its questions, then the Word and Excel files that answer it. */
 function Questionnaire({ requirements, project, onEdit }) {
   if (!requirements.length) return null;
   return (
-    <section className="panel">
-      <header className="panel-header"><div><h3><span className="item-number">Item 4</span>SR&amp;ED questionnaire</h3><p>Answered in the Word and Excel files. Nothing is filled in automatically.</p></div></header>
-      <div className="panel-body">
+    <ChecklistGroup number={4} title="SR&ED questionnaire" requirements={requirements} project={project} onEdit={onEdit}>
+      <details className="panel-body">
+        <summary>Questionnaire instructions and questions</summary>
+        <p>Answered in the Word and Excel files. Nothing is filled in automatically.</p>
         {QUESTIONNAIRE.length ? (
           <ol className="questions">
             {QUESTIONNAIRE.map(({ heading, questions }) => (
@@ -123,8 +148,7 @@ function Questionnaire({ requirements, project, onEdit }) {
             ))}
           </ol>
         ) : <p className="notice"><Info size={16} aria-hidden /><span>The questions have not been added yet. They come from {QUESTIONNAIRE_SOURCE}, which was not supplied. You can already upload the completed files below.</span></p>}
-      </div>
-      <ul>{requirements.map((entry) => <RequirementItem key={entry.id} requirement={entry} project={project} onEdit={onEdit} />)}</ul>
-    </section>
+      </details>
+    </ChecklistGroup>
   );
 }

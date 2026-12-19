@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ChevronDown, Link2, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, CircleDashed, FileCheck2, Link2, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import { REQUIREMENT_STATUS as STATUS, REQUIREMENT_STATUSES, REQUIREMENT_STATUS_BY_ID } from '@/config';
 import { NotesPanel } from '@/components/shared/NotesPanel';
 import { StatusBadge } from '@/components/ui/Display';
@@ -9,7 +9,7 @@ import { ConfirmModal, Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/context/AuthContext';
 import { canEditProject, documentAbilities } from '@/domain/permissions';
 import { useServiceAction, useServiceQuery } from '@/hooks/useService';
-import { toOptions } from '@/lib/format';
+import { plural, toOptions } from '@/lib/format';
 import { checklistService, documentService } from '@/services';
 import { DocumentRow } from './DocumentRow';
 import { UploadArea } from './UploadArea';
@@ -23,6 +23,16 @@ export function RequirementItem({ requirement, project, onEdit }) {
 
   const { id, title, status, documents, isNotApplicable } = requirement;
   const abilities = documentAbilities(access, { project, requirement });
+  const filesId = useId();
+  const [expanded, setExpanded] = useState(status === STATUS.REVISION_REQUIRED);
+  const canUpload = abilities.upload && !isNotApplicable;
+  const links = documents.filter((doc) => doc.kind === 'link').length;
+  const files = documents.length - links;
+  const Indicator = files ? FileCheck2 : links ? Link2 : CircleDashed;
+  const missing = requirement.isRequired && !isNotApplicable;
+  const presence = [
+    files && `${plural(files, 'file')} uploaded`, links && plural(links, 'link'),
+  ].filter(Boolean).join(' · ') || (isNotApplicable ? 'Exempt' : missing ? 'Missing' : 'Not provided');
   const canEdit = canEditProject(access, project);
   const canReference = abilities.upload && documentAbilities(access, { client: { id: project.clientId } }).view;
   const badge = <StatusBadge status={REQUIREMENT_STATUS_BY_ID[status]}>{abilities.review && <ChevronDown size={13} aria-hidden />}</StatusBadge>;
@@ -32,9 +42,23 @@ export function RequirementItem({ requirement, project, onEdit }) {
     <li className={`requirement ${isNotApplicable ? 'is-na' : ''}`}>
       <div className="requirement-head">
         <div className="grow">
-          <h4>{title}<span className="optional">{requirement.isRequired ? 'Required' : 'If applicable'}</span></h4>
+          <h4>{title}</h4>
+          <div className="requirement-meta">
+            <span className={documents.length ? 'has-document' : missing ? 'needs-document' : ''}>
+              <Indicator size={14} aria-hidden />{presence}
+            </span>
+            <span className="optional">{requirement.isRequired ? 'Required' : 'If applicable'}</span>
+          </div>
           {requirement.description && <p>{requirement.description}</p>}
         </div>
+        {(documents.length > 0 || canUpload) && (
+          <button type="button" className="files-toggle" aria-controls={filesId} aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>
+            {documents.length ? (canUpload ? 'Manage' : 'View') : 'Upload'}
+            <span className="sr-only"> documents for {title}</span>
+            <ChevronDown size={14} aria-hidden />
+          </button>
+        )}
         {abilities.review ? (
           <Menu label={`Status of ${title}: ${REQUIREMENT_STATUS_BY_ID[status].label}. Change status`} className="badge-button" trigger={badge}
             items={REQUIREMENT_STATUSES.map((option) => option.id !== status && {
@@ -54,10 +78,10 @@ export function RequirementItem({ requirement, project, onEdit }) {
           )}
         </span>
       </div>
-      {(documents.length > 0 || (abilities.upload && !isNotApplicable)) && (
-        <div className="requirement-files">
+      {(documents.length > 0 || canUpload) && (
+        <div id={filesId} className="requirement-files" hidden={!expanded}>
           {documents.map((document) => <DocumentRow key={document.id} document={document} abilities={abilities} hasStatus={documents.length > 1} />)}
-          {abilities.upload && !isNotApplicable && (
+          {canUpload && (
             <UploadArea label={title} action={(files, options) => documentService.uploadDocument(id, files, options)}>
               <button type="button" aria-label={`Add link to ${title}`} onClick={() => setDialog('link')}>Add link</button>
               {canReference && <button type="button" aria-label={`Use a client document for ${title}`} onClick={() => setDialog('reference')}>Use client document</button>}
