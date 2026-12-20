@@ -205,7 +205,8 @@ ActivityLog  records who did what, with clientId and projectId for filtering
 ```
 
 A requirement's status is not stored, except for Not Applicable. `domain/workflow.js` derives it from its documents, so
-the two can never disagree. A document with `sourceDocumentId` points to a client document instead of copying it.
+the two can never disagree. Item 1's Client information is answered with boxes instead of files. They show and save the
+client and the project's fiscal year, and the entry is complete once every required box is filled. A document with `sourceDocumentId` points to a client document instead of copying it.
 
 ## Demo data and localStorage
 

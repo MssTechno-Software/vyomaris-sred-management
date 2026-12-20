@@ -43,6 +43,9 @@ export const canAssignProject = (access, project) =>
 /* Clients and ideas */
 export const canViewClient = (access, client) => hasPermission(access, P.CLIENT_VIEW)
   && (seesEverything(access) || access.assignments.some((assignment) => assignment.clientId === client?.id));
+/** Item 1's boxes are the client and its fiscal year, so they follow the permissions of those two. */
+export const canEditClientInformation = (access, project) => canViewClient(access, { id: project.clientId })
+  && hasPermission(access, P.CLIENT_MANAGE) && hasPermission(access, P.FISCAL_YEAR_MANAGE);
 export const canViewIdea = (access, idea) =>
   hasPermission(access, P.IDEA_VIEW) && canViewClient(access, { id: idea?.clientId });
 

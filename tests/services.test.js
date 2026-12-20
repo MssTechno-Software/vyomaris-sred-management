@@ -2,7 +2,7 @@ import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as services from '@/services';
 import { DOCUMENTATION_STAGES, DOCUMENT_STATUS, NOTE_VISIBILITY, PERMISSION, REQUIREMENT_STATUS, ROLE, STAGE } from '@/config';
-import { countRequirements, nextProjectCode, requirementStatus } from '@/domain/workflow';
+import { countRequirements, missingClientInformation, nextProjectCode, requirementStatus } from '@/domain/workflow';
 
 const {
   activityService, authService, checklistService, clientService, dashboardService, documentService, downloadService,
@@ -223,6 +223,47 @@ describe('documents', () => {
   });
 });
 
+describe('client information in Item 1', () => {
+  const load = async () => {
+    const project = (await projectService.getProjectById('prj_dental')).data;
+    const client = (await clientService.getClientById(project.clientId)).data;
+    const year = (await fiscalYearService.getFiscalYears({ clientId: client.id })).data.find((item) => item.id === project.fiscalYearId);
+    return { project, client, year, values: { ...client, label: year.label, startDate: year.startDate, endDate: year.endDate } };
+  };
+
+  it('is complete once the required details are filled, without a file', () => {
+    const client = { name: 'A', businessNumber: '1', contactName: 'B', contactPhone: '2' };
+    const year = { label: 'FY 2026', startDate: '2026-01-01', endDate: '2026-12-31' };
+    expect(missingClientInformation(client, year)).toEqual([]);
+    expect(missingClientInformation({ ...client, businessNumber: '', contactPhone: '' }, year)).toEqual(['businessNumber', 'contactEmail']);
+    expect(requirementStatus({}, [], true)).toBe('reviewed');
+    expect(requirementStatus({}, [{ status: 'uploaded' }], true)).toBe('uploaded');
+    expect(requirementStatus({ isNotApplicable: true }, [], true)).toBe('notApplicable');
+  });
+  it('saves to the client and the fiscal year', async () => {
+    await signIn(ROLE.ADMIN);
+    const { client, year, values } = await load();
+    expect((await clientService.saveClientInformation(client, year, { ...values, businessNumber: '12345 6789 RC0001', label: 'Tax year X' })).ok).toBe(true);
+    const next = await load();
+    expect(next.client).toMatchObject({ businessNumber: '12345 6789 RC0001', name: client.name, industry: client.industry, status: client.status });
+    expect(next.year).toEqual({ ...year, label: 'Tax year X', updatedAt: next.year.updatedAt });
+  });
+  it('changes nothing when a box is invalid or the dates overlap another year', async () => {
+    await signIn(ROLE.ADMIN);
+    const { client, year, values } = await load();
+    const invalid = await clientService.saveClientInformation(client, year, { ...values, name: '', contactEmail: 'x', endDate: '' });
+    expect(Object.keys(invalid.error.fields).sort()).toEqual(['contactEmail', 'endDate', 'name']);
+    expect((await clientService.saveClientInformation(client, year, { ...values, name: 'New', startDate: '2000-01-01' })).error.code).toBe('CONFLICT');
+    expect((await load()).client.name).toBe(client.name);
+  });
+  it('refuses people who cannot manage clients', async () => {
+    await signIn(ROLE.ADMIN);
+    const { client, year, values } = await load();
+    await signIn(ROLE.MANAGER);
+    expect((await clientService.saveClientInformation(client, year, { ...values, name: 'New' })).error.code).toBe('FORBIDDEN');
+  });
+});
+
 describe('clients, projects and ideas', () => {
   const draft = async (clientId) => ({
     clientId, name: 'New work', managerId: 'usr_vikram', startDate: '2030-01-01',
@@ -251,7 +292,7 @@ describe('clients, projects and ideas', () => {
     const { data: project } = await projectService.createProject(await draft('cli_harbour'));
     expect(project).toMatchObject({ code: next, stage: STAGE.ONBOARDING });
     expect(project.stages).toHaveLength(5);
-    expect(project.progress.reviewed).toBe(0);
+    expect(project.progress.reviewed).toBe(1); // Item 1: this client's details are already on file
     expect((await projectService.createProject({ ...(await draft('cli_harbour')), code: next.toLowerCase() })).error.fields.code).toContain(next);
     expect((await projectService.updateProject('prj_dental', { code: next })).error.fields).toHaveProperty('code');
     expect((await projectService.updateProject('prj_dental', { code: 'prj-9000' })).data.code).toBe('PRJ-9000');

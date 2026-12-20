@@ -1,6 +1,6 @@
-import { CLIENT_STATUS, DOCUMENT_STATUS, IDEA_STATUS, PERMISSION, ROLE, USER_STATUS } from '@/config';
+import { CLIENT_STATUS, DOCUMENT_STATUS, IDEA_STATUS, PERMISSION, ROLE, USER_STATUS, isClientInformation } from '@/config';
 import { PROJECT_TABLES, readAction } from '@/data/source';
-import { canReviewDocument, canUploadDocument, canViewClient, canViewIdea, hasPermission } from '@/domain/permissions';
+import { canEditClientInformation, canReviewDocument, canUploadDocument, canViewClient, canViewIdea, hasPermission } from '@/domain/permissions';
 import { isActiveProject, isDueSoon, isOverdue, needsAttention, needsUpload } from '@/domain/workflow';
 
 /** Open items per employee. Without access to the employee list, only people on the caller's projects appear. */
@@ -13,7 +13,7 @@ function workloadOf({ access, db, views }, projects) {
 
 export const dashboardService = {
   /** Figures and work lists for all three dashboards, already limited to what the caller may see. */
-  getDashboard: readAction([...PROJECT_TABLES, 'clients', 'projectIdeas', 'users'], (context) => {
+  getDashboard: readAction([...PROJECT_TABLES, 'projectIdeas', 'users'], (context) => {
     const { access, db, views } = context;
     const { entityScope, ideaView, projectView, stagesWithRequirements, visibleProjects } = views;
     const projects = visibleProjects(access).filter(isActiveProject).map((project) => projectView(access, project))
@@ -27,7 +27,8 @@ export const dashboardService = {
       }).length;
 
     const tasks = projects.flatMap((project) => stagesWithRequirements(access, project).flatMap((stage) => stage.requirements
-      .filter((entry) => needsUpload(entry) && canUploadDocument(access, project, entry))
+      .filter((entry) => needsUpload(entry) && (isClientInformation(entry) && !entry.documents.length
+        ? canEditClientInformation(access, project) : canUploadDocument(access, project, entry)))
       .map((entry) => ({
         id: entry.id, title: entry.title, itemNumber: entry.itemNumber, status: entry.status, isRequired: entry.isRequired,
         reviewComment: entry.documents.find((doc) => doc.reviewComment)?.reviewComment ?? '',

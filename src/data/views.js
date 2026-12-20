@@ -2,9 +2,9 @@
  * Rows plus the related names and counts screens need. Works over any source with `list` and `get`:
  * the demo database, or the rows Supabase returned for the signed-in person.
  */
-import { ITEM_BY_NUMBER, STAGE_BY_KEY } from '@/config';
+import { ITEM_BY_NUMBER, STAGE_BY_KEY, isClientInformation } from '@/config';
 import { canViewProject, canViewRequirement } from '@/domain/permissions';
-import { countRequirements, requirementStatus } from '@/domain/workflow';
+import { countRequirements, missingClientInformation, requirementStatus } from '@/domain/workflow';
 
 export function createViews(db) {
   const userRef = (id) => {
@@ -53,10 +53,14 @@ export function createViews(db) {
   const documentsOf = (entityType, entityId) =>
     db.list('documents', (doc) => doc.entityType === entityType && doc.entityId === entityId).map(documentView);
 
+  function hasClientInformation(projectId) {
+    const project = db.get('projects', projectId);
+    return !missingClientInformation(db.get('clients', project.clientId), db.get('fiscalYears', project.fiscalYearId)).length;
+  }
   function requirementView(requirement) {
     const documents = documentsOf('requirement', requirement.id);
     return {
-      ...requirementWithStage(requirement), documents, status: requirementStatus(requirement, documents),
+      ...requirementWithStage(requirement), documents, status: requirementStatus(requirement, documents, isClientInformation(requirement) && hasClientInformation(requirement.projectId)),
       commentCount: db.list('notes', (note) => note.entityType === 'requirement' && note.entityId === requirement.id).length,
     };
   }

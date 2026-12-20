@@ -89,7 +89,11 @@ div.more { display: flex; align-items: center; justify-content: space-between; g
 .files-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 86px; min-height: 32px; border-radius: var(--radius-s); color: var(--accent-hover); font-size: var(--size-s); font-weight: var(--medium); }
 .files-toggle:hover, .files-toggle[aria-expanded="true"] { background: var(--accent-soft); }
 .requirement-files:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+.client-information { padding: 6px 0 8px; }
+.client-information footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.client-information footer p { flex: 1 1 260px; color: var(--text-3); font-size: var(--size-s); }
 @container (max-width: 580px) {
+  .client-information .form-half { grid-column: 1 / -1; }
   .group-toggle { grid-template-columns: auto minmax(0, 1fr); }
   .group-count { grid-column: 2; }
   .requirement-head .grow { flex-basis: 100%; }

@@ -13,7 +13,7 @@ const excerpt = (body) => { const text = body.replace(/\*\*|^- /gm, '').replace(
 
 export const searchService = {
   /** @returns {{type:string, label:string, items:{id:string,title:string,subtitle:string,path:string}[]}[]} */
-  search: readAction([...PROJECT_TABLES, 'clients', 'fiscalYears', 'projectIdeas', 'users'], ({ access, db, views }, query) => {
+  search: readAction([...PROJECT_TABLES, 'projectIdeas', 'users'], ({ access, db, views }, query) => {
     const { clientRef, entityScope, visibleProjects } = views;
     const text = query.trim().toLowerCase();
     if (text.length < 2) return [];

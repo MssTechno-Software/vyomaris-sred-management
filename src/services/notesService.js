@@ -20,7 +20,7 @@ function scopeFor(entityType, entityId) {
 
 export const notesService = {
   /** @param entityType 'client' | 'project' | 'idea' | 'requirement' */
-  getNotes: readAction([...PROJECT_TABLES, 'clients', 'projectIdeas'], ({ access, db, views, requireFound: find }, entityType, entityId) => {
+  getNotes: readAction([...PROJECT_TABLES, 'projectIdeas'], ({ access, db, views, requireFound: find }, entityType, entityId) => {
     find(TABLE[entityType], entityId, entityType === 'requirement' ? 'checklist entry' : entityType);
     const scope = views.entityScope(entityType, entityId);
     requireAllowed(canViewNotes(access, scope), 'You do not have access to these notes.');

@@ -276,6 +276,26 @@ describe('administrators and people', () => {
   });
 });
 
+describe('client information in Item 1', () => {
+  it('turns complete when the boxes are saved, and back when one is cleared', async () => {
+    as('admin');
+    const read = async () => {
+      const client = good(await s.clientService.getClientById(ids.clientB));
+      const [year] = good(await s.fiscalYearService.getFiscalYears({ clientId: ids.clientB }));
+      return { client, year, values: { ...client, label: year.label, startDate: year.startDate, endDate: year.endDate } };
+    };
+    const before = await read();
+    expect((await entry(ids.projectB, 'Client information')).status).toBe('pending');
+    good(await s.clientService.saveClientInformation(before.client, before.year, { ...before.values, contactName: 'Cora Contact', endDate: '2030-12-30' }));
+    const after = await read();
+    expect([after.client.contactName, after.client.businessNumber, after.year.endDate]).toEqual(['Cora Contact', 'BN-B', '2030-12-30']);
+    expect((await entry(ids.projectB, 'Client information')).status).toBe('reviewed');
+    expect(good(await s.projectService.getProjectById(ids.projectB)).progress.reviewed).toBe(1);
+    good(await s.clientService.saveClientInformation(after.client, after.year, before.values));
+    expect((await entry(ids.projectB, 'Client information')).status).toBe('pending');
+  });
+});
+
 describe('signing in', () => {
   it('returns the person with their access, and refuses everyone without an active profile', async () => {
     fake.setPassword('employee@example.test', 'a long test phrase');

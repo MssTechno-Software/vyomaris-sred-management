@@ -17,7 +17,7 @@ import { createViews } from '@/data/views';
 import { ERROR_CODE, ServiceError } from '@/lib/result';
 
 /** What project, checklist and document views are made of. */
-export const PROJECT_TABLES = ['projects', 'employeeAssignments', 'documentationStages', 'checklistRequirements', 'documents', 'documentVersions', 'notes'];
+export const PROJECT_TABLES = ['projects', 'employeeAssignments', 'documentationStages', 'checklistRequirements', 'documents', 'documentVersions', 'notes', 'clients', 'fiscalYears'];
 
 /** Runs an operation and always resolves to the service envelope. */
 export const liveAction = publicAction;

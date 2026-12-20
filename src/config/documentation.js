@@ -126,6 +126,12 @@ export const DOCUMENTATION_STAGES = [
     ],
   },
 ];
+/**
+ * Item 1's own entry is answered with boxes, not files. Entries added by hand always get a later position,
+ * and a title can be edited, so the position is what identifies it.
+ */
+export const isClientInformation = ({ itemNumber, position }) => itemNumber === 1 && position === 1;
+
 export const STAGE_BY_KEY = Object.fromEntries(DOCUMENTATION_STAGES.map((stage) => [stage.key, stage]));
 export const ITEM_BY_NUMBER = Object.fromEntries(
   DOCUMENTATION_STAGES.flatMap((stage) => stage.items).map((item) => [item.number, item]),

@@ -13,7 +13,7 @@ import { ERROR_CODE, ServiceError, ok } from '@/lib/result';
 
 const TABLE = { requirement: 'checklistRequirements', client: 'clients', idea: 'projectIdeas', note: 'notes', project: 'projects' };
 /** Everything needed to find what a document hangs off. */
-const OWNER_TABLES = [...PROJECT_TABLES, 'clients', 'projectIdeas'];
+const OWNER_TABLES = [...PROJECT_TABLES, 'projectIdeas'];
 const UNREVIEWED = { status: DOCUMENT_STATUS.UPLOADED, reviewComment: '', reviewedById: null, reviewedAt: null };
 
 /** Find what a document hangs off and check one ability on it. */

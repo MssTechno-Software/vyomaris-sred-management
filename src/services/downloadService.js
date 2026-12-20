@@ -1,12 +1,12 @@
 import { strToU8, zipSync } from 'fflate';
-import { ITEM_BY_NUMBER, PERMISSION, REQUIREMENT_STATUS_BY_ID, STAGE_BY_KEY } from '@/config';
+import { ITEM_BY_NUMBER, PERMISSION, REQUIREMENT_STATUS_BY_ID, STAGE_BY_KEY, isClientInformation } from '@/config';
 import { requireAllowed, requireNoConflict } from '@/data/mock/mockAction';
 import { PROJECT_TABLES, readAction } from '@/data/source';
 import { canDownloadDocument, canViewClient, canViewProject, documentAbilities, hasPermission } from '@/domain/permissions';
 import { plural } from '@/lib/format';
 import { ERROR_CODE, ServiceError, ok } from '@/lib/result';
 
-const ALL_TABLES = [...PROJECT_TABLES, 'clients', 'fiscalYears', 'projectIdeas'];
+const ALL_TABLES = [...PROJECT_TABLES, 'projectIdeas'];
 const isSample = (version) => version.storageKey?.startsWith('sample/');
 const sampleText = (document, version) => `Sample placeholder\n\nDocument: ${document.name}\nFile name: ${version.fileName}\nVersion: ${version.versionNumber}\n\nThis is demo data, so there is no real file behind it.\nUpload your own file to see a real preview and download.\n`;
 
@@ -113,7 +113,7 @@ export const downloadService = {
     const project = requireProject(context, projectId);
     const rows = [['Stage', 'Item', 'Requirement', 'Required', 'Status', 'Documents']];
     context.views.stagesWithRequirements(context.access, project).forEach((stage) => stage.requirements.forEach((entry) => rows.push([
-      stage.label, `Item ${entry.itemNumber}`, entry.title, entry.isRequired ? 'Required' : 'If applicable', REQUIREMENT_STATUS_BY_ID[entry.status].label,
+      stage.label, `Item ${entry.itemNumber}`, entry.title, entry.isRequired ? 'Required' : 'If applicable', isClientInformation(entry) && !entry.documents.length && entry.status === 'reviewed' ? 'Complete' : REQUIREMENT_STATUS_BY_ID[entry.status].label,
       entry.documents.map((doc) => doc.currentVersion.url ?? doc.currentVersion.fileName).join('; '),
     ])));
     const csv = `\uFEFF${rows.map((cells) => cells.map(csvCell).join(',')).join('\r\n')}`;

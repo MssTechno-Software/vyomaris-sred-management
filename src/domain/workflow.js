@@ -5,9 +5,17 @@
 import { DOCUMENT_STATUS, REQUIREMENT_STATUS as STATUS } from '@/config';
 import { daysUntil } from '@/lib/dates';
 
-export function requirementStatus(requirement, documents) {
+/** Item 1's boxes that are still empty, by field name. A claim preparer is optional, and one way to reach the contact is enough. */
+export function missingClientInformation(client, fiscalYear) {
+  const values = { ...client, label: fiscalYear?.label, startDate: fiscalYear?.startDate, endDate: fiscalYear?.endDate };
+  const missing = ['name', 'businessNumber', 'label', 'startDate', 'endDate', 'contactName'].filter((field) => !values[field]);
+  return values.contactEmail || values.contactPhone ? missing : [...missing, 'contactEmail'];
+}
+
+/** `isInformationComplete` applies to the entry answered with boxes. Files added to it earlier still decide its status. */
+export function requirementStatus(requirement, documents, isInformationComplete = false) {
   if (requirement.isNotApplicable) return STATUS.NOT_APPLICABLE;
-  if (!documents.length) return STATUS.PENDING;
+  if (!documents.length) return isInformationComplete ? STATUS.REVIEWED : STATUS.PENDING;
   if (documents.some((doc) => doc.status === DOCUMENT_STATUS.REVISION_REQUIRED)) return STATUS.REVISION_REQUIRED;
   return documents.every((doc) => doc.status === DOCUMENT_STATUS.REVIEWED) ? STATUS.REVIEWED : STATUS.UPLOADED;
 }

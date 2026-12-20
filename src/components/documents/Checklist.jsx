@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Check, ChevronDown, Download, Info, ListPlus, Lock } from 'lucide-react';
-import { QUESTIONNAIRE, QUESTIONNAIRE_SOURCE } from '@/config';
+import { QUESTIONNAIRE, QUESTIONNAIRE_SOURCE, REQUIREMENT_STATUS, isClientInformation } from '@/config';
 import { Button, IconButton } from '@/components/ui/Button';
 import { FormModal } from '@/components/ui/FormModal';
 import { EmptyState } from '@/components/ui/States';
@@ -102,7 +102,8 @@ function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd, 
   const [expanded, setExpanded] = useState(true);
   const panelId = useId();
   const applicable = requirements.filter((entry) => !entry.isNotApplicable);
-  const supplied = applicable.filter((entry) => entry.documents.length > 0).length;
+  const supplied = applicable.filter((entry) => entry.documents.length > 0 || entry.status === REQUIREMENT_STATUS.REVIEWED).length;
+  const measure = requirements.some(isClientInformation) ? 'complete' : 'with documents';
 
   return (
     <section className="panel checklist-group">
@@ -113,7 +114,7 @@ function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd, 
             <ChevronDown size={16} aria-hidden />
             <span><span className="item-number">Item {number}</span>{title}</span>
             <span className="group-count">
-              {applicable.length ? `${supplied} of ${applicable.length} with documents` : requirements.length ? 'None applicable' : 'No entries'}
+              {applicable.length ? `${supplied} of ${applicable.length} ${measure}` : requirements.length ? 'None applicable' : 'No entries'}
             </span>
           </button>
         </h3>
