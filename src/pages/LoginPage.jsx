@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { ClipboardCheck, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
-import { DOCUMENTATION_STAGES, ROLE, ROLE_BY_ID, env } from '@/config';
+import { LockKeyhole, Mail } from 'lucide-react';
+import { DOCUMENTATION_STAGES, env } from '@/config';
 import { Logo } from '@/components/layout/Brand';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { useAuth } from '@/context/AuthContext';
 import { authService } from '@/services';
-
-const ROLE_ICONS = { [ROLE.ADMIN]: ShieldCheck, [ROLE.MANAGER]: ClipboardCheck, [ROLE.EMPLOYEE]: UserRound };
 
 export function LoginPage() {
   const { user, login } = useAuth();
@@ -63,25 +61,9 @@ export function LoginPage() {
               <Field label="Password" type="password" autoComplete="current-password" value={values.password} onChange={set('password')} error={error?.fields?.password} />
             </div>
             <Button variant="primary" type="submit" isLoading={isPending}>{isPending ? 'Signing in…' : 'Sign in'}</Button>
-            {!env.demoMode && <button type="button" className="text-button" disabled={isPending} onClick={requestReset}>Forgot your password?</button>}
+            <button type="button" className="text-button" disabled={isPending} onClick={requestReset}>Forgot your password?</button>
           </form>
         </div>
-        {env.demoMode && (
-          <div className="demo-accounts">
-            <h3>Explore the demo</h3>
-            <p>Choose a role to sign in. Sample data, saved only in this browser.</p>
-            <div className="demo-roles">
-              {authService.getDemoAccounts().map(({ roleId, email, password }) => {
-                const Icon = ROLE_ICONS[roleId];
-                return (
-                  <button key={roleId} type="button" disabled={isPending} onClick={() => signIn({ email, password })}>
-                    <Icon size={20} strokeWidth={1.8} aria-hidden /><strong>{ROLE_BY_ID[roleId].label}</strong><span>{ROLE_BY_ID[roleId].description}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </section>
     </main>
   );

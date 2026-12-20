@@ -39,7 +39,8 @@ export function EmployeeDashboard({ data: { counts, projects, tasks } }) {
               <h3>{group.title}<span>{group.tasks.length}</span></h3>
               <ul className="row-list">
                 {group.tasks.slice(0, MAX_PER_GROUP).map((task) => {
-                  const path = `/projects/${task.project.id}?stage=${task.stageKey}`;
+                  const path = task.isQuestionnaireForm ? `/projects/${task.project.id}/questionnaire` : `/projects/${task.project.id}?stage=${task.stageKey}`;
+                  const action = task.isQuestionnaireForm ? 'Answer' : group.action;
                   return (
                     <li key={task.id}>
                       <span className="grow">
@@ -47,7 +48,7 @@ export function EmployeeDashboard({ data: { counts, projects, tasks } }) {
                         <small>{task.project.code} {task.project.name}<br />{STAGE_BY_KEY[task.stageKey].label}, item {task.itemNumber}</small>
                         {task.reviewComment && <span className="review-comment"><MessageSquareWarning size={14} aria-hidden />{task.reviewComment}</span>}
                       </span>
-                      <Button size="small" to={path} aria-label={`${group.action} ${task.title}`}>{group.action}</Button>
+                      <Button size="small" to={path} aria-label={`${action} ${task.title}`}>{action}</Button>
                     </li>
                   );
                 })}

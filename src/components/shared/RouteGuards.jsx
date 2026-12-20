@@ -4,9 +4,10 @@ import { useAuth } from '@/context/AuthContext';
 import { ERROR_CODE } from '@/lib/result';
 
 export function RequireAuth({ children }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, error, retry } = useAuth();
   const location = useLocation();
   if (isLoading) return <div className="full-page"><Skeleton rows={3} /></div>;
+  if (!user && error) return <div className="full-page"><ErrorState error={error} onRetry={retry} /></div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return children;
 }

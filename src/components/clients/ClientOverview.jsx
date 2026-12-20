@@ -20,7 +20,8 @@ export function ClientOverview({ client }) {
   const details = [
     ['Claimant or business number', client.businessNumber], ['Industry', client.industry], ['Business address', client.address],
     ['Contact person', client.contactName], ['Email', client.contactEmail && <a href={`mailto:${client.contactEmail}`}>{client.contactEmail}</a>],
-    ['Phone', client.contactPhone], ['Claim preparer', client.claimPreparer || 'Not applicable'],
+    ['Phone', client.contactPhone], ['Claim preparer name', client.claimPreparer],
+    ['Claim preparer business number', client.claimPreparerBusinessNumber], ['Billing arrangement', client.billingArrangement],
   ];
   return (
     <div className="columns">

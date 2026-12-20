@@ -5,7 +5,7 @@ import { Field } from './Field';
 import { Modal } from './Modal';
 
 /**
- * A form in a dialog. Field errors come back from the service, so mock and API validation look the same.
+ * A form in a dialog. Field errors come back from the service, so checks made here and in the database look the same.
  * @param {object} props
  * @param {(values: object) => Promise<object>} props.action a service call that resolves to an envelope
  * @param {({heading:string}|{name:string,label:string,type?:string,options?:any,placeholder?:any,resets?:string[],half?:boolean,action?:Function}|false)[]} props.fields

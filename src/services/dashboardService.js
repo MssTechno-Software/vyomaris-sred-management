@@ -1,4 +1,4 @@
-import { CLIENT_STATUS, DOCUMENT_STATUS, IDEA_STATUS, PERMISSION, ROLE, USER_STATUS, isClientInformation } from '@/config';
+import { CLIENT_STATUS, DOCUMENT_STATUS, IDEA_STATUS, PERMISSION, ROLE, USER_STATUS, isClientInformation, isWordQuestionnaire } from '@/config';
 import { PROJECT_TABLES, readAction } from '@/data/source';
 import { canEditClientInformation, canReviewDocument, canUploadDocument, canViewClient, canViewIdea, hasPermission } from '@/domain/permissions';
 import { isActiveProject, isDueSoon, isOverdue, needsAttention, needsUpload } from '@/domain/workflow';
@@ -27,10 +27,10 @@ export const dashboardService = {
       }).length;
 
     const tasks = projects.flatMap((project) => stagesWithRequirements(access, project).flatMap((stage) => stage.requirements
-      .filter((entry) => needsUpload(entry) && (isClientInformation(entry) && !entry.documents.length
+      .filter((entry) => needsUpload(entry) && (isClientInformation(entry)
         ? canEditClientInformation(access, project) : canUploadDocument(access, project, entry)))
       .map((entry) => ({
-        id: entry.id, title: entry.title, itemNumber: entry.itemNumber, status: entry.status, isRequired: entry.isRequired,
+        id: entry.id, title: entry.title, itemNumber: entry.itemNumber, status: entry.status, isRequired: entry.isRequired, isQuestionnaireForm: isWordQuestionnaire(entry),
         reviewComment: entry.documents.find((doc) => doc.reviewComment)?.reviewComment ?? '',
         project: { id: project.id, code: project.code, name: project.name }, stageKey: stage.key, isCurrentStage: stage.key === project.stage,
       }))));

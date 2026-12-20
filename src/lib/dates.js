@@ -7,11 +7,6 @@ export const today = () => toDateString(new Date());
 /** Calendar dates are parsed as local midnight so they never shift by a day. */
 export const parseDate = (value) => (value.length === 10 ? new Date(`${value}T00:00:00`) : new Date(value));
 
-export function addDays(value, days) {
-  const date = parseDate(value);
-  date.setDate(date.getDate() + days);
-  return toDateString(date);
-}
 export const daysUntil = (value) => Math.round((parseDate(value) - parseDate(today())) / DAY);
 
 export const formatDate = (value) =>

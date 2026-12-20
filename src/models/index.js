@@ -9,7 +9,7 @@
  * @typedef {{id:string, name:string, email:string, phone:string, jobTitle:string, roleId:string,
  *   status:'active'|'inactive'}} User
  * @typedef {{id:string, name:string, businessNumber:string, industry:string, address:string, contactName:string,
- *   contactEmail:string, contactPhone:string, claimPreparer:string, status:string}} Client
+ *   contactEmail:string, contactPhone:string, claimPreparer:string, claimPreparerBusinessNumber:string, billingArrangement:string, status:string}} Client
  * @typedef {{id:string, clientId:string, label:string, startDate:string, endDate:string}} FiscalYear
  *
  * `code` is the editable, unique PRJ-0001 style id people see. `id` is the key and never changes.
@@ -25,6 +25,9 @@
  * @typedef {{id:string, projectId:string, documentationStageId:string, itemNumber:number, title:string,
  *   description:string, position:number, isRequired:boolean, isConfidential:boolean, isQuestionnaire:boolean,
  *   isLink:boolean, isNotApplicable:boolean}} ChecklistRequirement
+ *
+ * One answer of the Item 4 questionnaire. `questionKey` is a key of config QUESTIONNAIRE. Its fiscal year is the project's.
+ * @typedef {{projectId:string, questionKey:string, answer:string, updatedById:string}} QuestionnaireAnswer
  *
  * A document belongs to a checklist requirement, client, idea, note or project (entityType + entityId).
  * `sourceDocumentId` makes it a reference to a client-level document instead of a second copy.

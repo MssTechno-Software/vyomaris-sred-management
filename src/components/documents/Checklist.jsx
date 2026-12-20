@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { Check, ChevronDown, Download, Info, ListPlus, Lock } from 'lucide-react';
-import { QUESTIONNAIRE, QUESTIONNAIRE_SOURCE, REQUIREMENT_STATUS, isClientInformation } from '@/config';
+import { Check, ChevronDown, Download, ListPlus, Lock } from 'lucide-react';
+import { REQUIREMENT_STATUS, isAnsweredInApp, isClientInformation, isWordQuestionnaire } from '@/config';
 import { Button, IconButton } from '@/components/ui/Button';
 import { FormModal } from '@/components/ui/FormModal';
 import { EmptyState } from '@/components/ui/States';
@@ -98,12 +98,12 @@ function describeStage({ counts, restrictedCount, requirements }) {
   return parts.filter(Boolean).join(', ');
 }
 
-function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd, children }) {
+function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd }) {
   const [expanded, setExpanded] = useState(true);
   const panelId = useId();
   const applicable = requirements.filter((entry) => !entry.isNotApplicable);
-  const supplied = applicable.filter((entry) => entry.documents.length > 0 || entry.status === REQUIREMENT_STATUS.REVIEWED).length;
-  const measure = requirements.some(isClientInformation) ? 'complete' : 'with documents';
+  const supplied = applicable.filter((entry) => (entry.documents.length > 0 && !isAnsweredInApp(entry)) || entry.status === REQUIREMENT_STATUS.REVIEWED).length;
+  const measure = requirements.some(isClientInformation) ? 'complete' : requirements.some(isWordQuestionnaire) ? 'provided' : 'with documents';
 
   return (
     <section className="panel checklist-group">
@@ -124,32 +124,16 @@ function ChecklistGroup({ number, title, requirements, project, onEdit, canAdd, 
         )}
       </header>
       <div id={panelId} hidden={!expanded}>
-        {children}
         <ul>{requirements.map((entry) => <RequirementItem key={entry.id} requirement={entry} project={project} onEdit={onEdit} />)}</ul>
       </div>
     </section>
   );
 }
 
-/** The SR&ED questionnaire of Item 4: its questions, then the Word and Excel files that answer it. */
+/** The SR&ED questionnaire of Item 4: the Word questionnaire, answered in the app, and the Excel workbook. */
 function Questionnaire({ requirements, project, onEdit }) {
   if (!requirements.length) return null;
   return (
-    <ChecklistGroup number={4} title="SR&ED questionnaire" requirements={requirements} project={project} onEdit={onEdit}>
-      <details className="panel-body">
-        <summary>Questionnaire instructions and questions</summary>
-        <p>Answered in the Word and Excel files. Nothing is filled in automatically.</p>
-        {QUESTIONNAIRE.length ? (
-          <ol className="questions">
-            {QUESTIONNAIRE.map(({ heading, questions }) => (
-              <li key={heading}>
-                <h4>{heading}</h4>
-                <ul>{questions.map(({ text, subquestions = [] }) => <li key={text}>{text}{subquestions.length > 0 && <ul>{subquestions.map((sub) => <li key={sub}>{sub}</li>)}</ul>}</li>)}</ul>
-              </li>
-            ))}
-          </ol>
-        ) : <p className="notice"><Info size={16} aria-hidden /><span>The questions have not been added yet. They come from {QUESTIONNAIRE_SOURCE}, which was not supplied. You can already upload the completed files below.</span></p>}
-      </details>
-    </ChecklistGroup>
+    <ChecklistGroup number={4} title="SR&ED questionnaire" requirements={requirements} project={project} onEdit={onEdit} />
   );
 }

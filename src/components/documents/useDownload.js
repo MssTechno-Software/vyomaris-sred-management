@@ -9,6 +9,6 @@ export function useDownload() {
     const result = await request;
     if (!result.ok) return toast.error(result.error.message);
     saveBlob(result.data);
-    return toast.success(result.data.isSample ? 'Sample placeholder downloaded. Demo documents have no real file.' : result.message ?? 'Download started.');
+    return toast.success(result.message ?? 'Download started.');
   }, [toast]);
 }

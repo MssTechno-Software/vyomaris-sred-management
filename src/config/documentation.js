@@ -3,9 +3,7 @@
  *
  * Source: the final development prompt in "SR&ED Application Prompt.pdf" (sections 3, 10 and 11).
  * Item numbering is the original: items 5 and 7 stay removed, and there is no item 11.
- * That prompt names SRED_Final_Checklist.pdf as the authority and says some items have further
- * "applicable supporting records" there. That file was not available, so nothing was guessed:
- * add those records here once it is.
+ * The questions of the Item 4 questionnaire are in questionnaire.js.
  *
  * isRequired: false     "where applicable" in the source
  * isConfidential: true  hidden from people without access to client agreements and financial records
@@ -131,19 +129,15 @@ export const DOCUMENTATION_STAGES = [
  * and a title can be edited, so the position is what identifies it.
  */
 export const isClientInformation = ({ itemNumber, position }) => itemNumber === 1 && position === 1;
+/** Item 4's Word questionnaire, answered on its own page. The Excel workbook beside it stays a file. */
+export const isWordQuestionnaire = ({ itemNumber, position, isQuestionnaire }) => itemNumber === 4 && position === 13 && isQuestionnaire;
+/** Entries whose saved answers, not documents, decide whether they are complete. */
+export const isAnsweredInApp = (requirement) => isClientInformation(requirement) || isWordQuestionnaire(requirement);
 
 export const STAGE_BY_KEY = Object.fromEntries(DOCUMENTATION_STAGES.map((stage) => [stage.key, stage]));
 export const ITEM_BY_NUMBER = Object.fromEntries(
   DOCUMENTATION_STAGES.flatMap((stage) => stage.items).map((item) => [item.number, item]),
 );
-
-/**
- * Headings, questions and subquestions of the Item 4 questionnaire, in this shape:
- *   { heading: string, questions: { text: string, subquestions?: string[] }[] }
- * Left empty on purpose: the wording exists only in SRED_Final_Checklist.pdf.
- */
-export const QUESTIONNAIRE = [];
-export const QUESTIONNAIRE_SOURCE = 'SRED_Final_Checklist.pdf';
 
 export const UPLOAD_RULES = Object.freeze({
   maxSizeBytes: 200 * 1024 * 1024,

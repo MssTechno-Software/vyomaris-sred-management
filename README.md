@@ -3,12 +3,8 @@
 A React frontend for collecting, reviewing and handing over SR&ED documentation.
 Each project belongs to a client and a fiscal year, and has a checklist split into five stages.
 
-It runs in one of two modes:
-
-- **Supabase**: real sign-in, a Postgres database whose own rules decide who sees what, and private file storage.
-- **Demo**: fictional data in the browser, with no server. For trying the app out and for tests.
-
-`VITE_DEMO_MODE` chooses. Without it, the app uses Supabase when a project is configured, and the demo otherwise.
+Supabase is its only data source: real sign-in, a Postgres database whose own rules decide who sees what, and private file storage.
+Missing or invalid settings show a configuration error, and a failed request shows an error. Nothing stands in for missing data.
 
 ## Run it
 
@@ -17,7 +13,7 @@ Needs Node.js 22.12 or newer.
 ```
 npm install
 npm run dev       # development server
-npm test          # services in demo mode, and the database rules on a real Postgres
+npm test          # the services and the database rules, on a real Postgres
 npm run build     # production build in dist/
 ```
 
@@ -26,13 +22,13 @@ npm run build     # production build in dist/
 The app needs the migrations, the Edge Function and one administrator. Nothing here needs a GitHub connection.
 
 1. **Settings.** Copy `.env.example` to `.env.local` and fill in the project URL and the *publishable* key.
-2. **Database.** Review `supabase/migrations`, then apply the four files in order:
+2. **Database.** Review `supabase/migrations`, then apply the files in order:
 
    ```
    npx supabase login
    npx supabase link --project-ref <project ref>
-   npx supabase db push --dry-run
-   npx supabase db push
+   npx supabase db push --remote --dry-run
+   npx supabase db push --remote
    ```
 
    They only create new objects. They are written for a project without tables of the same names, and stop if one exists.
@@ -64,20 +60,6 @@ Nobody can make themselves an administrator through the app or its API, so the p
 It refuses to run again once an administrator exists. After that, administrators add everyone else, including other
 administrators, on the **Employees** page, and assign people to projects there or on a project's **Team** panel.
 
-## Demo sign-in
-
-The sign-in page has a button for each role, or you can type:
-
-| Role | Email | Password | What they see |
-| --- | --- | --- | --- |
-| Admin | `admin@dastra.demo` | `Admin@123` | Everything, including clients, ideas, employees and permissions |
-| Manager | `manager@dastra.demo` | `Manager@123` | Projects they manage, the review queue and activity |
-| Employee | `employee@dastra.demo` | `Employee@123` | Assigned projects, limited to the stages they were given |
-
-Managers and employees see a client's company name, but not its profile, agreements or financial records.
-Everyone else, including employees you add, signs in with `Welcome@123`.
-To start over, open the account menu at the bottom of the sidebar and choose **Reset demo data**.
-
 ## The five stages
 
 | Stage | Checklist items |
@@ -94,13 +76,37 @@ The same five stages are the columns of the Kanban board. A project's column and
 independent: moving a card never changes a document, and reviewing documents never moves a card.
 Document statuses are Pending, Uploaded, Reviewed, Revision Required and Not Applicable.
 
-**Waiting for a source file:** `SRED_Final_Checklist.pdf` was not available. The questionnaire questions and any extra
-supporting records it lists are therefore missing, not guessed. Add them in `src/config/documentation.js`
-(`QUESTIONNAIRE` and the checklist items).
+### The SR&ED Word questionnaire
+
+Item 4's Word questionnaire is answered on its own page, `/projects/:projectId/questionnaire`, not uploaded. The Excel
+workbook beside it is still a file. Its three sections of eight questions, with
+their word limits, are in `src/config/questionnaire.js`.
+
+- Section 1, and the overview in section 2, show the project's own details and save back to the project. The tax year dates are
+  those of its fiscal year, and the completion date is the actual one if there is one, otherwise the expected one. Every other
+  answer is a row in `questionnaire_answers`, one per project and question.
+- Long answers have a word limit: 350, 700 and 350 for CRA lines 242, 244 and 246, and 1,000 for the others. The page counts while
+  someone types, and neither it nor the database saves an answer over its limit. The limits are also in the migration
+  `20261220000300_questionnaire_sections.sql`, so change both together.
+- Answers save themselves shortly after typing stops, and with **Save draft**. An answer the database refuses shows why under its
+  question and never holds back the others. If someone else changed the same answer in the
+  meantime, neither text is lost: the page shows both and asks which to keep.
+- Reading needs "View the SR&ED questionnaire" on the project, and answering needs "Answer the questionnaire and upload its
+  documents". Project details also need "Edit project", and the tax year dates
+  permission to manage fiscal years.
+- The entry is complete once every question of sections 1 and 2 except the identification code has a saved answer. Section 3 is
+  optional. "Not applicable" is an answer.
+- **Download Word Document (.docx)** builds the document from the saved answers, in `src/lib/questionnaireDocument.js`. It always has eleven
+  questions: all of section 1 under "Project Information", and those for CRA lines 242, 244 and 246 under "SR&ED Questionnaire",
+  numbered from 1 and without the CRA lines and word limits.
+  A checkbox under each of the other thirteen adds it to a download. The choice stays on the open page and is never saved.
+  `documentSections` in `src/config/questionnaire.js` decides this.
+- Answers to questions that are no longer asked stay in `questionnaire_answers`, but are not shown.
+- Word files uploaded before this existed stay in the entry and can still be opened, but no longer decide its status.
 
 ## Permissions
 
-In Supabase mode **the database decides access**, in `supabase/migrations/20261218000200_access.sql`.
+**The database decides access**, in `supabase/migrations/20261218000200_access.sql`.
 `src/domain/permissions.js` holds the same rules so that the interface offers only what will work. Change both together.
 Two layers apply:
 
@@ -135,10 +141,10 @@ src/
   models/       Entity types (JSDoc)
   domain/       Business logic: permission rules, workflow rules, validation. No React, no data access
   services/     The only way screens read or change data
-  data/source.js   Chooses Supabase or the demo for every service
-  data/views.js    Joins rows into what screens need, for both
+  data/source.js   How every service reads from and writes to Supabase
+  data/checks.js   Checks services run before a call
+  data/views.js    Joins rows into what screens need
   data/supabase/   Database calls, sign-in and file storage
-  data/mock/       Demo database, seed data, session and in-memory files
   data/http/       HTTP client for a separate API. Nothing calls it
   hooks/        useServiceQuery, useServiceAction, useFilters
   context/      Signed-in person, toast messages
@@ -162,7 +168,7 @@ Rules that keep the layers replaceable:
 
 | Module | Responsibility |
 | --- | --- |
-| `authService` | Sign in and out, current user with permissions, password reset, demo reset |
+| `authService` | Sign in and out, current user with permissions, password reset |
 | `clientService` | Clients |
 | `fiscalYearService` | Fiscal years of a client |
 | `projectService` | Projects, project IDs, board stage, assignments and their access |
@@ -197,6 +203,7 @@ foreign keys, timestamps are ISO 8601 UTC, and calendar dates are `YYYY-MM-DD`.
 Client 1─* FiscalYear 1─* Project 1─* DocumentationStage 1─* ChecklistRequirement
 Client 1─* ProjectIdea 0..1─ Project
 Document 1─* DocumentVersion
+Project 1─* QuestionnaireAnswer (one per question)
 Project *─* User            through EmployeeAssignment (stagePermissions, projectPermissions, canViewConfidential)
 Role *─* Permission         through RolePermission
 Document     belongs to a requirement, client, idea, note or project (entityType + entityId)
@@ -206,25 +213,8 @@ ActivityLog  records who did what, with clientId and projectId for filtering
 
 A requirement's status is not stored, except for Not Applicable. `domain/workflow.js` derives it from its documents, so
 the two can never disagree. Item 1's Client information is answered with boxes instead of files. They show and save the
-client and the project's fiscal year, and the entry is complete once every required box is filled. A document with `sourceDocumentId` points to a client document instead of copying it.
-
-## Demo data and localStorage
-
-This section applies to demo mode only.
-
-`data/mock/seed.js` creates fictional data with dates relative to today. `data/mock/database.js` keeps it in memory and
-saves it after every change.
-
-| localStorage key | Contents |
-| --- | --- |
-| `vyomaris.sred.database.v1` | All mock tables, including document metadata |
-| `vyomaris.sred.session.v1` | The id of the signed-in demo user |
-
-Change the `v1` suffix if you change the shape of the tables, so old saved data is ignored.
-
-**Files are never written to localStorage.** Uploads are kept in memory by `fileVault.js` and are gone after a reload or
-sign-out, while their metadata stays. Object URLs exist only while a preview or download is running. Sample documents have no
-real file, so they open a placeholder that says so. Upload progress is simulated.
+client and the project's fiscal year, which the New client form also fills in. The entry is complete once every box except the
+claim preparer's is saved, whatever files were added to it before. A document with `sourceDocumentId` points to a client document instead of copying it.
 
 ## Environment variables
 
@@ -236,26 +226,21 @@ Copy `.env.example` to `.env.local`. Only `src/config/env.js` reads these values
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key. It is meant to be public. Never use a secret or `service_role` key |
 | `VITE_API_BASE_URL` | Base URL of a separate API. Not used |
 | `VITE_APP_ENV` | `development`, `staging` or `production` |
-| `VITE_DEMO_MODE` | `true` for demo data, `false` for Supabase. Set it to `false` in production |
-| `VITE_MOCK_LATENCY_MS` | Delay added to mock calls so loading states are visible |
 
 Everything prefixed with `VITE_` is visible in the browser. Never put secrets there.
 
 ## Adding a service function
 
-`data/source.js` has two helpers. A read is written once, because both modes give it the same kind of rows:
+`data/source.js` has two helpers. A read gets the rows the person may see:
 
 ```js
 getClients: readAction(['clients', 'projects'], ({ access, db, views }, filters) => { /* db.list, db.get */ }),
 ```
 
-A write has a demo version and a database function, which must check permission itself:
+A write calls a database function, which must check permission itself:
 
 ```js
-createClient: writeAction(
-  (access, data) => { /* changes the demo database */ },
-  async (data) => ok(await rpc('save_client', { p_id: null, p_data: data }), 'Client added.'),
-),
+updateClient: writeAction(async (id, data) => ok(await rpc('save_client', { p_id: id, p_data: data }), 'Client saved.')),
 ```
 
 Put schema changes in a new migration file. Never edit one that has been applied.
@@ -268,7 +253,6 @@ Put schema changes in a new migration file. Never edit one that has been applied
 - A sign-in email cannot be changed in the app.
 - Each read loads every row the person may see in the tables it needs. That suits a firm with hundreds of projects. Activity is
   limited to the latest 5,000 entries.
-- Demo data is fictional, and is not copied to Supabase.
 
 ## Changing names and stages
 
@@ -278,4 +262,4 @@ Put schema changes in a new migration file. Never edit one that has been applied
 - Sidebar entries: `src/components/layout/navigation.js`.
 - Colours and type: `src/styles/tokens.css`. The sign-in page has its own theme in `src/styles/login.css`.
 
-Use **Reset demo data** after changing stages, because saved projects keep the old ones.
+Projects that already exist keep the stages and checklist they were created with.

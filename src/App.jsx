@@ -14,6 +14,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { PermissionsPage } from '@/pages/PermissionsPage';
 import { ProjectPage } from '@/pages/ProjectPage';
 import { ProjectsPage } from '@/pages/ProjectsPage';
+import { QuestionnairePage } from '@/pages/QuestionnairePage';
 import { SetPasswordPage } from '@/pages/SetPasswordPage';
 
 const guard = (permission, page) => <RequirePermission permission={permission}>{page}</RequirePermission>;
@@ -28,6 +29,7 @@ export function App() {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectPage />} />
+        <Route path="projects/:projectId/questionnaire" element={<QuestionnairePage />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="clients" element={guard(P.CLIENT_VIEW, <ClientsPage />)} />
         <Route path="clients/:clientId" element={guard(P.CLIENT_VIEW, <ClientPage />)} />

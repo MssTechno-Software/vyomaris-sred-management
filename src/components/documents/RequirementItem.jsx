@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
-import { ChevronDown, CircleDashed, FileCheck2, Link2, MessageSquare, Pencil, Trash2 } from 'lucide-react';
-import { REQUIREMENT_STATUS as STATUS, REQUIREMENT_STATUSES, REQUIREMENT_STATUS_BY_ID, isClientInformation } from '@/config';
+import { ChevronDown, CircleDashed, Eye, FileCheck2, Link2, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import { REQUIREMENT_STATUS as STATUS, REQUIREMENT_STATUSES, REQUIREMENT_STATUS_BY_ID, isClientInformation, isWordQuestionnaire } from '@/config';
 import { NotesPanel } from '@/components/shared/NotesPanel';
+import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/Display';
 import { FormModal } from '@/components/ui/FormModal';
 import { Menu } from '@/components/ui/Menu';
@@ -27,22 +28,27 @@ export function RequirementItem({ requirement, project, onEdit }) {
   const filesId = useId();
   const [expanded, setExpanded] = useState(status === STATUS.REVISION_REQUIRED || isClientInformation(requirement));
   const isInformation = isClientInformation(requirement);
+  const isWord = isWordQuestionnaire(requirement);
+  const isForm = isInformation || isWord;
   const hasBoxes = isInformation && !isNotApplicable;
-  const canUpload = abilities.upload && !isNotApplicable && !isInformation;
-  const isComplete = isInformation && !documents.length && status === STATUS.REVIEWED;
-  const isUnknown = hasBoxes && !documents.length && !canViewClient(access, { id: project.clientId });
+  const canUpload = abilities.upload && !isNotApplicable && !isForm;
+  const isUnknown = hasBoxes && !canViewClient(access, { id: project.clientId });
+  const isDetails = (hasBoxes && !isUnknown) || Boolean(isWord && !isNotApplicable && requirement.answered); // what is saved decides the status, not files added earlier
+  const isComplete = isDetails && status === STATUS.REVIEWED;
   const links = documents.filter((doc) => doc.kind === 'link').length;
   const files = documents.length - links;
   const Indicator = files || isComplete ? FileCheck2 : links ? Link2 : CircleDashed;
   const missing = requirement.isRequired && !isNotApplicable && !isComplete && !isUnknown;
   const presence = [
+    isDetails && (isWord ? `${requirement.answered.done} of ${requirement.answered.total} questions answered` : isComplete ? 'All details filled in' : 'Details missing'),
     files && `${plural(files, 'file')} uploaded`, links && plural(links, 'link'),
-  ].filter(Boolean).join(' · ') || (isNotApplicable ? 'Exempt' : isUnknown ? 'Kept on the client record' : isComplete ? 'All details filled in' : missing && isInformation ? 'Details missing' : missing ? 'Missing' : 'Not provided');
+  ].filter(Boolean).join(' · ') || (isNotApplicable ? 'Exempt' : isUnknown ? 'Kept on the client record' : missing ? 'Missing' : 'Not provided');
   const canEdit = canEditProject(access, project);
   const canReference = abilities.upload && documentAbilities(access, { client: { id: project.clientId } }).view;
-  // Without files there is nothing to review: the boxes are either complete or not.
+  // The boxes have nothing to review: they are either complete or not.
   const statusOptions = REQUIREMENT_STATUSES.filter((option) => option.id !== status
-    && (!isInformation || documents.length > 0 || option.id === STATUS.NOT_APPLICABLE || (isNotApplicable && option.id === STATUS.PENDING)));
+    && (!isForm || option.id === STATUS.NOT_APPLICABLE
+      || (isNotApplicable ? option.id === (documents.length ? STATUS.UPLOADED : STATUS.PENDING) : !isDetails && documents.length > 0)));
   const shownStatus = isComplete ? { ...REQUIREMENT_STATUS_BY_ID[status], label: 'Complete' } : REQUIREMENT_STATUS_BY_ID[status];
   const badge = <StatusBadge status={shownStatus}>{abilities.review && <ChevronDown size={13} aria-hidden />}</StatusBadge>;
   const close = () => setDialog(null);
@@ -53,13 +59,16 @@ export function RequirementItem({ requirement, project, onEdit }) {
         <div className="grow">
           <h4>{title}</h4>
           <div className="requirement-meta">
-            <span className={documents.length || isComplete ? 'has-document' : missing ? 'needs-document' : ''}>
+            <span className={isComplete || (documents.length && !isDetails) ? 'has-document' : missing ? 'needs-document' : ''}>
               <Indicator size={14} aria-hidden />{presence}
             </span>
             <span className="optional">{requirement.isRequired ? 'Required' : 'If applicable'}</span>
           </div>
           {requirement.description && <p>{requirement.description}</p>}
         </div>
+        {isWord && !isNotApplicable && (
+          <Button size="small" icon={abilities.upload ? Pencil : Eye} to={`/projects/${project.id}/questionnaire`}>{abilities.upload ? 'Open questionnaire' : 'View answers'}</Button>
+        )}
         {(documents.length > 0 || canUpload || hasBoxes) && (
           <button type="button" className="files-toggle" aria-controls={filesId} aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>
@@ -90,7 +99,7 @@ export function RequirementItem({ requirement, project, onEdit }) {
       {(documents.length > 0 || canUpload || hasBoxes) && (
         <div id={filesId} className="requirement-files" hidden={!expanded}>
           {hasBoxes && <ClientInformation project={project} />}
-          {documents.map((document) => <DocumentRow key={document.id} document={document} abilities={abilities} hasStatus={documents.length > 1} />)}
+          {documents.map((document) => <DocumentRow key={document.id} document={document} abilities={isWord ? { ...abilities, upload: false } : abilities} hasStatus={documents.length > 1} />)}
           {canUpload && (
             <UploadArea label={title} action={(files, options) => documentService.uploadDocument(id, files, options)}>
               <button type="button" aria-label={`Add link to ${title}`} onClick={() => setDialog('link')}>Add link</button>

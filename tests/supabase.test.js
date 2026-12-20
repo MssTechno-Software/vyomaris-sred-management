@@ -1,9 +1,11 @@
 /**
- * The Supabase mode, against a real Postgres with the real migrations: first the raw API surface a hostile browser
+ * The app against a real Postgres with the real migrations: first the raw API surface a hostile browser
  * could reach, then the app's own services on top of it. Nothing here contacts the hosted project.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ROLE_PERMISSIONS, DOCUMENTATION_STAGES, PERMISSIONS, STAGE } from '@/config';
+import { unzipSync, strFromU8 } from 'fflate';
+import { DEFAULT_ROLE_PERMISSIONS, DOCUMENTATION_STAGES, PERMISSIONS, QUESTIONNAIRE, QUESTIONS, STAGE, STAGE_BY_KEY, isProjectDetail } from '@/config';
+import { countWords } from '@/domain/validation';
 import { startPostgres } from './support/postgres';
 import { createFakeSupabase } from './support/supabase';
 
@@ -13,7 +15,7 @@ vi.mock('@/lib/supabase', () => ({ get supabase() { return holder.client; } }));
 const CONTRIBUTE = ['view', 'upload', 'edit', 'download'];
 const pdf = (name = 'report.pdf', type = 'application/pdf') => new File(['content'], name, { type });
 const TABLES = ['profiles', 'invitations', 'permissions', 'role_permissions', 'clients', 'fiscal_years', 'projects', 'project_ideas', 'checklist_template',
-  'documentation_stages', 'checklist_requirements', 'employee_assignments', 'documents', 'document_versions', 'notes', 'activity_logs', 'deleted_files'];
+  'documentation_stages', 'checklist_requirements', 'employee_assignments', 'documents', 'document_versions', 'notes', 'activity_logs', 'deleted_files', 'questionnaire_answers'];
 
 let database; let fake; let s;
 /** Fictional people and records, set up once. `ids` holds what the tests refer to. */
@@ -31,7 +33,6 @@ beforeAll(async () => {
   database = await startPostgres();
   fake = createFakeSupabase(database);
   holder.client = fake.client;
-  vi.stubEnv('VITE_DEMO_MODE', 'false');
   vi.resetModules();
   s = await import('@/services');
 
@@ -286,13 +287,82 @@ describe('client information in Item 1', () => {
     };
     const before = await read();
     expect((await entry(ids.projectB, 'Client information')).status).toBe('pending');
-    good(await s.clientService.saveClientInformation(before.client, before.year, { ...before.values, contactName: 'Cora Contact', endDate: '2030-12-30' }));
+    good(await s.clientService.saveClientInformation(before.client, before.year, { ...before.values, contactName: 'Cora Contact', contactPhone: '416-555-0100', endDate: '2030-12-30' }));
     const after = await read();
     expect([after.client.contactName, after.client.businessNumber, after.year.endDate]).toEqual(['Cora Contact', 'BN-B', '2030-12-30']);
     expect((await entry(ids.projectB, 'Client information')).status).toBe('reviewed');
     expect(good(await s.projectService.getProjectById(ids.projectB)).progress.reviewed).toBe(1);
     good(await s.clientService.saveClientInformation(after.client, after.year, before.values));
     expect((await entry(ids.projectB, 'Client information')).status).toBe('pending');
+  });
+
+  const details = (key) => ({
+    name: `Onboarded ${key}`, businessNumber: `BN ${key}`, label: `FY ${key}`, startDate: '2031-04-01', endDate: '2032-03-31', contactName: `Contact ${key}`,
+    contactEmail: `${key}@onboarded.test`, contactPhone: '+1 (416) 555-0100 x12', claimPreparer: `Preparer ${key}`, claimPreparerBusinessNumber: `PBN ${key}`, billingArrangement: `Hourly ${key}`,
+  });
+  /** What the tables really hold: one row per tax year of the client. */
+  const stored = async (clientId) => (await database.pg.query(`select c.name, business_number as "businessNumber", label, start_date::text as "startDate", end_date::text as "endDate",
+    contact_name as "contactName", contact_email as "contactEmail", contact_phone as "contactPhone", claim_preparer as "claimPreparer",
+    claim_preparer_business_number as "claimPreparerBusinessNumber", billing_arrangement as "billingArrangement"
+    from clients c left join fiscal_years y on y.client_id = c.id where c.id = $1`, [clientId])).rows;
+  const projectFor = async (client) => {
+    const [year] = good(await s.fiscalYearService.getFiscalYears({ clientId: client.id }));
+    return good(await s.projectService.createProject({ name: client.name, clientId: client.id, fiscalYearId: year.id, managerId: ids.manager, startDate: '2031-04-01' }));
+  };
+  /** Leaves the shared records as the other tests expect them. */
+  const remove = async (...projects) => {
+    for (const project of projects) {
+      for (const table of ['checklist_requirements', 'documentation_stages']) await database.pg.query(`delete from ${table} where project_id = $1`, [project.id]);
+      await database.pg.query('delete from projects where id = $1', [project.id]);
+      good(await s.clientService.deleteClient(project.clientId));
+    }
+  };
+
+  it('keeps what onboarding collected, per client, and shows Item 1 as complete without asking again', async () => {
+    as('admin');
+    const projects = [];
+    for (const key of ['one', 'two']) projects.push(await projectFor(good(await s.clientService.createClient({ ...details(key), status: 'active' }))));
+    for (const [index, key] of ['one', 'two'].entries()) {
+      expect(await stored(projects[index].clientId)).toEqual([details(key)]);
+      expect((await entry(projects[index].id, 'Client information')).status).toBe('reviewed');
+      expect(good(await s.projectService.getProjectById(projects[index].id)).progress.reviewed).toBe(1);
+    }
+    const client = good(await s.clientService.getClientById(projects[0].clientId));
+    const [year] = good(await s.fiscalYearService.getFiscalYears({ clientId: client.id }));
+    const changed = { ...details('one'), billingArrangement: 'Fixed fee', claimPreparerBusinessNumber: 'PBN new', label: 'FY changed' };
+    good(await s.clientService.saveClientInformation(client, year, { ...client, ...changed }));
+    expect(await stored(projects[0].clientId)).toEqual([changed]); // updated in place, no second record
+    expect(await stored(projects[1].clientId)).toEqual([details('two')]);
+    await remove(...projects);
+  });
+  it('stays pending until the missing details are saved, whatever files were uploaded', async () => {
+    as('admin');
+    const client = good(await s.clientService.createClient({ name: 'Partial', label: 'FY P', startDate: '2031-01-01', endDate: '2031-12-31' }));
+    const project = await projectFor(client);
+    const item = await entry(project.id, 'Client information');
+    expect(item.status).toBe('pending');
+    const [file] = good(await s.documentService.uploadDocument(item.id, [pdf('sheet.pdf')]));
+    good(await s.documentService.updateDocumentStatus(file.id, 'reviewed'));
+    expect((await entry(project.id, 'Client information')).status).toBe('pending');
+    const [year] = good(await s.fiscalYearService.getFiscalYears({ clientId: client.id }));
+    good(await s.clientService.saveClientInformation(client, year, { ...client, label: year.label, startDate: year.startDate, endDate: year.endDate, businessNumber: 'BN P', contactName: 'Pat', contactEmail: 'pat@p.test', contactPhone: '4165550100' }));
+    expect((await entry(project.id, 'Client information')).status).toBe('reviewed');
+    good(await s.documentService.deleteDocument(file.id));
+    await remove(project);
+  });
+  it('saves everything or nothing, and checks on the server too', async () => {
+    as('admin');
+    const count = async () => (await database.pg.query('select count(*)::int as n from clients')).rows[0].n;
+    const before = await count();
+    expect((await s.clientService.createClient({ name: 'Half a year', label: 'FY' })).error.fields).toHaveProperty('startDate');
+    expect(await rpcError('admin', 'save_client_information', { p_client_id: null, p_year_id: null, p_data: { name: 'Bad year', label: 'FY', startDate: '2031-01-02', endDate: '2031-01-01' } })).toBe('VALIDATION');
+    expect(await count()).toBe(before);
+    expect(await rpcError('admin', 'save_client_information', { p_client_id: ids.clientA, p_year_id: ids.yearB, p_data: { label: 'Not mine' } })).toBe('NOT_FOUND');
+    expect(await rpcError('admin', 'save_client_information', { p_client_id: ids.clientA, p_year_id: null, p_data: { contactPhone: 'call me' } })).toBe('VALIDATION');
+    for (const person of ['manager', 'employee', 'outsider']) {
+      expect(await rpcError(person, 'save_client_information', { p_client_id: ids.clientA, p_year_id: ids.yearA, p_data: { label: 'x', name: 'x' } }), person).toBe('FORBIDDEN');
+    }
+    expect((await stored(ids.clientA))[0]).toMatchObject({ name: 'Client A', label: 'FY A' });
   });
 });
 
@@ -309,7 +379,6 @@ describe('signing in', () => {
       expect(await code(s.authService.login(attempt))).toBe('UNAUTHENTICATED');
       expect((await s.authService.getCurrentAccess()).data).toBeNull();
     }
-    expect((await s.authService.getDemoAccounts())).toEqual([]);
   });
   it('refuses data when signed out', async () => {
     expect(await code(s.projectService.getProjects())).toBe('UNAUTHENTICATED');
@@ -446,5 +515,391 @@ describe('the rest of the app on Supabase', () => {
     const before = fake.files.size;
     good(await s.clientService.deleteClient(client.id));
     expect(fake.files.size).toBe(before - 1);
+  });
+});
+
+describe('the SR&ED Word questionnaire', () => {
+  const WORD = 'SR&ED Word questionnaire';
+  const EXCEL = 'SR&ED Excel workbook';
+  const open = async (key) => good(await s.questionnaireService.getQuestionnaire(ids[key]));
+  const save = (key, texts, was = {}) => s.questionnaireService.saveAnswers(ids[key], Object.fromEntries(Object.entries(texts).map(([name, answer]) => [name, { was: was[name] ?? '', answer }])));
+  const rows = async (key) => (await database.pg.query('select question_key, answer from questionnaire_answers where project_id = $1 order by 1', [ids[key]])).rows;
+  const raw = (key, change) => ({ p_project_id: ids[key], p_answers: change });
+  const one = { 'goal.objectives': { was: '', answer: 'x' } };
+
+  const wordsOf = (count, word = 'word') => Array(count).fill(word).join(' ');
+
+  it('has the same questions and word limits in the app and the database', async () => {
+    const { rows: [{ rule }] } = await database.pg.query("select pg_get_constraintdef(oid) as rule from pg_constraint where conrelid = 'questionnaire_answers'::regclass and pg_get_constraintdef(oid) like '%question_key%goal%'");
+    const accepted = [...rule.matchAll(/'([a-zA-Z]+\.[a-zA-Z]+)'/g)].map((match) => match[1]);
+    expect(accepted).toEqual(expect.arrayContaining(QUESTIONS.map(({ key }) => key).filter((key) => !isProjectDetail(key))));
+    expect(QUESTIONNAIRE.map(({ questions }) => questions.length)).toEqual([8, 8, 8]);
+    expect(new Set(QUESTIONS.map(({ key }) => key)).size).toBe(24);
+    expect(QUESTIONNAIRE.map(({ questions }) => questions.map(({ maxWords }) => maxWords ?? null))).toEqual([Array(8).fill(null), [1000, 1000, 1000, 1000, 1000, 350, 700, 350], Array(8).fill(1000)]);
+    expect(QUESTIONS.filter(({ craLine }) => craLine).map(({ craLine, maxWords }) => [craLine, maxWords])).toEqual([[242, 350], [244, 700], [246, 350]]);
+    expect(QUESTIONNAIRE[2].questions.every(({ isOptional }) => isOptional)).toBe(true);
+    for (const { key, maxWords } of QUESTIONS) expect((await database.pg.query('select private.answer_word_limit($1) as n', [key])).rows[0].n, key).toBe(maxWords ?? null);
+  });
+  it('counts words the same way in the app and the database', async () => {
+    for (const [text, count] of [['', 0], ['   ', 0], ['one', 1], ['  two   words  ', 2], ['a\n\n b\tc', 3], ['non\u00a0breaking\u2003space\u3000s', 4], ['state-of-the-art, “quoted” — 50%', 4], ['été 😀 x', 3]]) {
+      expect(countWords(text), JSON.stringify(text)).toBe(count);
+      expect((await database.pg.query('select private.count_words($1) as n', [text])).rows[0].n, JSON.stringify(text)).toBe(count);
+    }
+  });
+  it('accepts exactly the limit and refuses one word more, in the app and on the server, keeping what was saved', async () => {
+    as('admin');
+    for (const { key, maxWords } of QUESTIONS.filter((question) => question.maxWords)) {
+      const full = wordsOf(maxWords);
+      expect(good(await save('projectA', { [key]: full })).saved[key], key).toBe(full);
+      const over = { [key]: `${full} extra` };
+      expect((await save('projectA', over, { [key]: full })).error.fields[key], key).toContain('remove 1 word ');
+      expect(await rpcError('admin', 'save_questionnaire_answers', raw('projectA', { [key]: { was: full, answer: over[key] } })), key).toBe('VALIDATION');
+      expect((await open('projectA')).answers[key], key).toBe(full);
+      good(await save('projectA', { [key]: '' }, { [key]: full }));
+    }
+    await database.pg.query('delete from questionnaire_answers where project_id = $1', [ids.projectA]);
+  });
+  it('saves the short answers to the project and its tax year, and checks the dates together', async () => {
+    as('admin');
+    const before = (await open('projectA')).answers;
+    expect(before).toMatchObject({ 'project.taxYearStart': '2030-01-01', 'project.taxYearEnd': '2030-12-31', 'project.startDate': '2030-01-01', 'project.completionDate': '', 'claim.previouslyClaimed': '' });
+    const texts = { 'project.identificationCode': 'ID-7', 'project.taxYearStart': '2031-02-01', 'project.taxYearEnd': '2032-01-31', 'project.startDate': '2031-03-01', 'project.completionDate': '2031-09-30', 'claim.previouslyClaimed': 'Yes', 'project.scienceCode': '2.02.09' };
+    const original = Object.fromEntries(Object.keys(texts).map((key) => [key, before[key]]));
+    good(await save('projectA', texts, before)); // the new start is after the old end, so they only fit together
+    expect((await open('projectA')).answers).toMatchObject(texts);
+    expect(good(await s.projectService.getProjectById(ids.projectA))).toMatchObject({ startDate: '2031-03-01', dueDate: '2031-09-30', completedDate: null, identificationCode: 'ID-7' });
+
+    expect((await save('projectA', { 'project.completionDate': '2031-03-01' }, texts)).error.fields).toHaveProperty(['project.completionDate']);
+    expect((await save('projectA', { 'project.startDate': '2032-03-01' }, texts)).error.fields).toHaveProperty(['project.startDate']);
+    expect((await save('projectA', { 'project.taxYearEnd': '2031-01-01' }, texts)).error.fields).toHaveProperty(['project.taxYearEnd']);
+    expect((await save('projectA', { 'project.startDate': '0203-01-01', 'project.taxYearStart': '', 'claim.previouslyClaimed': 'Maybe' }, texts)).error.fields).toEqual({ 'project.startDate': expect.any(String), 'project.taxYearStart': 'Choose a date.', 'claim.previouslyClaimed': expect.any(String) });
+    for (const change of [{ 'claim.previouslyClaimed': 'Maybe' }, { 'project.startDate': '' }, { 'project.startDate': 'soon' }, { 'project.taxYearEnd': '2031-02-30' }]) {
+      const [[key, answer]] = Object.entries(change);
+      expect(await rpcError('admin', 'save_questionnaire_answers', raw('projectA', { [key]: { was: texts[key], answer } })), answer).toBe('VALIDATION');
+    }
+    const other = good(await s.fiscalYearService.createFiscalYear({ clientId: ids.clientA, label: 'FY next', startDate: '2033-01-01', endDate: '2033-12-31' }));
+    expect((await save('projectA', { 'project.taxYearEnd': '2033-02-01' }, texts)).error.fields['project.taxYearEnd']).toContain('overlap with FY next');
+    await database.pg.query('delete from fiscal_years where id = $1', [other.id]);
+
+    good(await s.projectService.updateProject(ids.projectA, { completedDate: '2031-08-01' })); // finished: the actual date is the answer
+    expect((await open('projectA')).answers['project.completionDate']).toBe('2031-08-01');
+    good(await save('projectA', { 'project.completionDate': '2031-08-02' }, { 'project.completionDate': '2031-08-01' }));
+    expect(good(await s.projectService.getProjectById(ids.projectA))).toMatchObject({ completedDate: '2031-08-02', dueDate: '2031-09-30' });
+    good(await s.projectService.updateProject(ids.projectA, { completedDate: null }));
+
+    as('manager'); // may edit the project, but not the client's fiscal years
+    expect((await open('projectA')).answers['project.taxYearStart']).toBe('2031-02-01');
+    expect(await code(save('projectA', { 'project.taxYearStart': '2031-02-02' }, texts))).toBe('FORBIDDEN');
+    good(await save('projectA', { 'project.completionDate': '' }, texts));
+    as('admin');
+    good(await save('projectA', original, { ...texts, 'project.completionDate': '' }));
+    await database.pg.query('delete from questionnaire_answers where project_id = $1', [ids.projectA]);
+  });
+  it('keeps answers with their paragraphs, per project, one row per question, and updates them in place', async () => {
+    as('admin');
+    const text = 'First line\nSecond line\n\n  Indented paragraph — “quotes” & <tags> 😀';
+    expect(good(await save('projectA', { 'goal.objectives': `  ${text.replaceAll('\n', '\r\n')}\u0000  `, 'project.overview': 'An overview' })).saved['goal.objectives']).toBe(text);
+    expect((await open('projectA')).answers).toMatchObject({ 'goal.objectives': text, 'project.overview': 'An overview', 'project.name': 'Project A', 'conclusions.state': '' });
+    expect((await open('projectB')).answers).toMatchObject({ 'goal.objectives': '', 'project.overview': '' });
+    expect((await open('projectA')).project.fiscalYear.label).toBe('FY A');
+    good(await save('projectA', { 'goal.objectives': 'Edited' }, { 'goal.objectives': text }));
+    expect(await rows('projectA')).toEqual([{ question_key: 'goal.objectives', answer: 'Edited' }]);
+    const long = 'A long paragraph. '.repeat(333).trim();
+    good(await save('projectA', { 'approaches.hypotheses': long }));
+    expect((await open('projectA')).answers['approaches.hypotheses']).toBe(long);
+  });
+  it('never overwrites an answer somebody else changed in the meantime', async () => {
+    as('manager');
+    const { conflicts, saved } = good(await save('projectA', { 'goal.objectives': 'Old view', 'challenges.limitations': 'Fine' }));
+    expect(conflicts).toEqual({ 'goal.objectives': { answer: 'Edited', editedBy: 'Ada Admin' } });
+    expect(saved).toEqual({ 'challenges.limitations': 'Fine' });
+    expect((await open('projectA')).answers).toMatchObject({ 'goal.objectives': 'Edited', 'challenges.limitations': 'Fine' });
+    expect(good(await save('projectA', { 'goal.objectives': 'Edited' })).conflicts).toEqual({}); // the same text is not a conflict
+    good(await save('projectA', { 'goal.objectives': 'Agreed' }, { 'goal.objectives': 'Edited' }));
+    expect((await rows('projectA')).filter((row) => row.question_key === 'goal.objectives')).toEqual([{ question_key: 'goal.objectives', answer: 'Agreed' }]);
+  });
+  it('checks answers on the server too', async () => {
+    for (const change of [{ 'no.question': { was: '', answer: 'x' } }, { 'project.code': { was: '', answer: 'x' } }, { 'goal.objectives': 'x' }, { 'goal.objectives': { was: '', answer: null } }, [], null,
+      { 'goal.objectives': { was: '', answer: 'x'.repeat(50_001) } }, { 'project.name': { was: 'Project A', answer: ' ' } }, { 'project.scienceCode': { was: '', answer: 'x'.repeat(301) } }]) {
+      expect(await rpcError('admin', 'save_questionnaire_answers', raw('projectA', change)), JSON.stringify(change)?.slice(0, 60)).toBe('VALIDATION');
+    }
+    as('admin');
+    expect((await save('projectA', { 'conclusions.state': 'x'.repeat(50_001), 'project.name': '' })).error.fields).toEqual({ 'conclusions.state': expect.any(String), 'project.name': 'Enter the project name.' });
+  });
+  it('follows the questionnaire permissions of the project', async () => {
+    const stagePermissions = { [STAGE.DEVELOPMENT]: CONTRIBUTE, [STAGE.CLOSURE]: ['view'] };
+    const grant = async (projectPermissions, extra = {}) => { as('admin'); good(await s.projectService.assignEmployee(ids.projectA, { userId: ids.employee, stagePermissions: { ...stagePermissions, ...extra }, projectPermissions })); as('employee'); };
+    const ask = (key, change = one) => rpcError('employee', 'save_questionnaire_answers', raw(key, change));
+
+    await grant(['editProject']); // on the project, but not on the questionnaire
+    expect(await visible('employee', 'questionnaire_answers')).toEqual([]);
+    expect(await ask('projectA')).toBe('NOT_FOUND');
+    expect(await code(s.questionnaireService.getQuestionnaire(ids.projectA))).toBe('NOT_FOUND');
+    expect(await ask('projectB')).toBe('NOT_FOUND');
+    expect(await rpcError('outsider', 'save_questionnaire_answers', raw('projectA', one))).toBe('NOT_FOUND');
+    expect(await rpcError('stranger', 'save_questionnaire_answers', raw('projectA', one))).toBe('UNAUTHENTICATED');
+
+    await grant(['viewQuestionnaire']);
+    expect((await open('projectA')).answers['goal.objectives']).toBe('Agreed');
+    expect(new Set((await visible('employee', 'questionnaire_answers')).map((row) => row.project_id))).toEqual(new Set([ids.projectA]));
+    expect(await ask('projectA')).toBe('FORBIDDEN');
+    expect(await code(s.downloadService.getQuestionnaireDocument(ids.projectA))).toBe('FORBIDDEN');
+
+    await grant(['viewQuestionnaire', 'uploadQuestionnaire'], { [STAGE.PLANNING]: ['view', 'download'] });
+    expect(await ask('projectA', { 'conclusions.state': { was: '', answer: 'By Emil' } })).toBeNull();
+    expect(await ask('projectA', { 'project.overview': { was: 'An overview', answer: 'x' } })).toBe('FORBIDDEN');
+    expect((await s.downloadService.getQuestionnaireDocument(ids.projectA)).ok).toBe(true);
+  });
+  it('is complete only when the needed answers are saved, and leaves the Excel workbook to its file', async () => {
+    as('admin');
+    const before = await entry(ids.projectB, WORD);
+    expect(before).toMatchObject({ status: 'pending', answered: { done: 4, total: 15 } }); // the name, start date and tax year, which every project has
+    const [file] = good(await s.documentService.uploadDocument(before.id, [pdf('old.docx')]));
+    good(await s.documentService.updateDocumentStatus(file.id, 'reviewed'));
+    expect(await entry(ids.projectB, WORD)).toMatchObject({ status: 'pending', documents: [{ id: file.id }] }); // a file answers nothing
+    const progress = async () => good(await s.projectService.getProjectById(ids.projectB)).progress.reviewed;
+    const reviewed = await progress();
+    const { answers } = await open('projectB');
+    const needed = QUESTIONS.filter(({ key, isOptional }) => !isOptional && !answers[key]).map(({ key }) => key);
+    const last = needed.pop();
+    good(await save('projectB', Object.fromEntries(needed.map((key) => [key, { 'project.completionDate': '2030-06-30', 'claim.previouslyClaimed': 'No' }[key] ?? `Answer to ${key}`]))));
+    expect(await entry(ids.projectB, WORD)).toMatchObject({ status: 'pending', answered: { done: 14, total: 15 } });
+    good(await save('projectB', { [last]: 'Not applicable' }));
+    expect((await entry(ids.projectB, WORD)).status).toBe('reviewed');
+    expect(await progress()).toBe(reviewed + 1);
+    expect(good(await s.projectService.getProjects()).find((project) => project.id === ids.projectB).progress.reviewed).toBe(reviewed + 1);
+    good(await save('projectB', { [last]: '' }, { [last]: 'Not applicable' }));
+    expect((await entry(ids.projectB, WORD)).status).toBe('pending');
+    good(await save('projectB', { [last]: 'Paused' }));
+
+    const excel = await entry(ids.projectB, EXCEL);
+    expect(excel).toMatchObject({ status: 'pending', answered: undefined });
+    const [sheet] = good(await s.documentService.uploadDocument(excel.id, [pdf('book.xlsx')]));
+    expect((await entry(ids.projectB, EXCEL)).status).toBe('uploaded');
+    good(await s.documentService.updateDocumentStatus(sheet.id, 'reviewed'));
+    expect((await entry(ids.projectB, EXCEL)).status).toBe('reviewed');
+  });
+  it('saves the other answers when the database refuses one without saying which', async () => {
+    as('admin');
+    const client = holder.client;
+    const { rpc } = client;
+    // A database without the newest migration: it does not know this question, and names no question in the error.
+    client.rpc = (name, args) => (name === 'save_questionnaire_answers' && 'claim.previouslyClaimed' in args.p_answers
+      ? Promise.resolve({ data: null, error: { code: 'P0001', message: 'This question is not part of the questionnaire.', details: JSON.stringify({ code: 'VALIDATION' }) } }) : rpc(name, args));
+    const before = (await open('projectA')).answers;
+    const texts = { 'claim.previouslyClaimed': 'Yes', 'uncertainties.attempted': 'Line 242', 'experiments.design': 'Optional' };
+    const result = good(await save('projectA', texts, before));
+    client.rpc = rpc;
+    expect(result).toEqual({ saved: { 'uncertainties.attempted': 'Line 242', 'experiments.design': 'Optional' }, conflicts: {}, refused: { 'claim.previouslyClaimed': 'This question is not part of the questionnaire.' } });
+    expect((await open('projectA')).answers).toMatchObject({ 'claim.previouslyClaimed': '', 'uncertainties.attempted': 'Line 242', 'experiments.design': 'Optional' });
+    expect(good(await save('projectA', { 'claim.previouslyClaimed': 'Yes' })).refused).toEqual({}); // once the database knows it
+  });
+  it('saves, reloads and edits every one of the 24 questions', async () => {
+    as('admin');
+    const before = (await open('projectA')).answers;
+    const dates = { 'project.taxYearStart': ['2030-02-01', '2030-02-02'], 'project.taxYearEnd': ['2030-11-30', '2030-11-29'], 'project.startDate': ['2030-03-01', '2030-03-02'], 'project.completionDate': ['2030-10-01', '2030-10-02'], 'claim.previouslyClaimed': ['No', 'Yes'] };
+    let was = before;
+    for (const round of [0, 1]) {
+      const texts = Object.fromEntries(QUESTIONS.map(({ key }) => [key, dates[key]?.[round] ?? `${key} answer ${round}`]));
+      for (const [key, text] of Object.entries(texts)) expect(good(await save('projectA', { [key]: text }, was)), key).toEqual({ saved: { [key]: text }, conflicts: {}, refused: {} });
+      expect((await open('projectA')).answers).toEqual(texts);
+      was = texts;
+    }
+    good(await save('projectA', { ...before, 'claim.previouslyClaimed': 'Yes' }, was));
+  });
+  it('puts the project information and the three CRA questions in the Word document, and nothing else', async () => {
+    as('admin');
+    const [information, main, optional] = QUESTIONNAIRE;
+    const [left, cra] = [main.questions.slice(0, 5), main.questions.slice(5)];
+    good(await save('projectB', { 'project.identificationCode': 'CODE-42', 'experiments.performed': 'Line one\nLine two & <three>\n\nNew paragraph' }, { 'project.identificationCode': (await open('projectB')).answers['project.identificationCode'], 'experiments.performed': 'Answer to experiments.performed' }));
+    good(await save('projectB', Object.fromEntries(optional.questions.map(({ key }, index) => [key, `SECRET-OPTIONAL-${index}`]))));
+    const current = (await open('projectB')).answers;
+    good(await save('projectB', Object.fromEntries(left.map(({ key }, index) => [key, `SECRET-MAIN-${index}`])), current));
+    const { blob, fileName } = good(await s.downloadService.getQuestionnaireDocument(ids.projectB));
+    expect(fileName).toBe('PRJ-0002 Project B - FY B - SR&ED Project Documentation.docx');
+    const parts = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const decode = (text) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    const everything = decode(Object.entries(parts).filter(([name]) => name.endsWith('.xml')).map(([, bytes]) => strFromU8(bytes)).join('\n'));
+    for (const text of ['SECRET-', 'Part 1', 'Part 2', 'CRA', 'Maximum', 'SR&ED Project Description', main.title, optional.title, ...[...left, ...optional.questions].map((question) => question.text), 'PRJ-0002', 'Client B', ids.projectB]) expect(everything, text).not.toContain(text);
+
+    const lines = [...strFromU8(parts['word/document.xml']).matchAll(/<w:p>.*?<\/w:p>/gs)].map(([p]) => ({ style: /<w:pStyle w:val="(\w+)"/.exec(p)?.[1], text: decode([...p.matchAll(/<w:br\/>|<w:t(?: [^>]*)?>([^<]*)</g)].map((m) => m[1] ?? '\n').join('')) }));
+    const styled = (style) => lines.filter((line) => line.style === style).map((line) => line.text);
+    const { answers } = await open('projectB');
+    expect(styled('Title')).toEqual(['SR&ED Project Documentation']);
+    expect(styled('Heading1')).toEqual(['Project Information', 'SR&ED Questionnaire']);
+    expect(styled('Question')).toEqual([...information.questions.map(({ text }, index) => `${index + 1}. ${text}`), ...cra.map(({ text }, index) => `${index + 1}. ${text}`)]);
+    expect(everything).not.toMatch(/\b(350|700)\b|\d words/);
+    const answered = styled('Answer');
+    expect(answered).toHaveLength(12); // one each, and a second paragraph for line 244
+    for (const text of ['Project B', 'CODE-42', 'No', 'Line one\nLine two & <three>', 'New paragraph', ...cra.filter(({ key }) => key !== 'experiments.performed').map(({ key }) => answers[key])]) expect(answered).toContain(text);
+    expect(lines.filter((line) => !line.style)).toEqual([]); // nothing beside the title, headings, questions and answers
+  });
+  it('adds only the chosen questions to the Word document, in order, and never changes an answer', async () => {
+    as('admin');
+    const [information, main, optional] = QUESTIONNAIRE;
+    const before = await rows('projectB');
+    const { answers } = await open('projectB');
+    const read = async (...chosen) => {
+      const { blob } = good(await s.downloadService.getQuestionnaireDocument(ids.projectB, ...chosen));
+      const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']).replace(/&amp;/g, '&');
+      const lines = [...xml.matchAll(/<w:p>.*?<\/w:p>/gs)].map(([p]) => [/<w:pStyle w:val="(\w+)"/.exec(p)[1], [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((m) => m[1]).join('')]);
+      return { xml, lines };
+    };
+    const plain = await read();
+    expect((await read([])).xml).toBe(plain.xml);
+    expect((await read(['project.name', 'uncertainties.attempted', 'no.question'])).xml).toBe(plain.xml);
+    const cra = main.questions.slice(5);
+    const extra = [...main.questions.slice(0, 5), ...optional.questions];
+    const choices = [...extra.map(({ key }) => [key]), ['conclusions.state', 'approaches.considered', 'approaches.hypotheses', 'project.overview'], extra.map(({ key }) => key)];
+    for (const chosen of choices) {
+      const { xml, lines } = await read(chosen);
+      const pick = ({ questions }) => questions.filter(({ key }) => chosen.includes(key));
+      const groups = [['Project Information', information.questions], ['SR&ED Questionnaire', [...pick(main), ...cra]], ['Optional Technical Investigation', pick(optional)]].filter(([, questions]) => questions.length);
+      expect(lines.filter(([style]) => style === 'Heading1' || style === 'Question').map(([, text]) => text), chosen.join())
+        .toEqual(groups.flatMap(([title, questions]) => [title, ...questions.map(({ text }, index) => `${index + 1}. ${text}`)]));
+      for (const { key, text } of extra) {
+        const at = lines.findIndex(([style, line]) => style === 'Question' && line.endsWith(`. ${text}`));
+        if (chosen.includes(key)) expect(lines[at + 1], key).toEqual(['Answer', answers[key]]);
+        else expect(xml, key).not.toContain(answers[key]);
+      }
+      expect(xml).not.toMatch(/CRA|Maximum|\d words|Part \d/);
+    }
+    expect(await rows('projectB')).toEqual(before);
+  });
+  it('logs a stretch of typing once, and refuses to remove an entry that has answers', async () => {
+    as('admin');
+    expect(good(await s.activityService.getActivity({ projectId: ids.projectB })).filter((item) => item.action === 'questionnaire.updated')).toHaveLength(1);
+    const { id, documents: [file] } = await entry(ids.projectB, WORD);
+    good(await s.documentService.deleteDocument(file.id));
+    expect(await code(s.checklistService.deleteRequirement(id))).toBe('CONFLICT');
+    expect(good(await s.checklistService.updateRequirementStatus(id, 'notApplicable')).isNotApplicable).toBe(true);
+    expect(await rows('projectB')).toHaveLength(16);
+  });
+  it('keeps the app working on a database that does not have the new migration yet', async () => {
+    as('admin');
+    const client = holder.client;
+    const { rpc } = client;
+    client.rpc = async (name, args) => {
+      if (name !== 'read_data') return rpc(name, args);
+      if (args.p_tables.includes('questionnaire_answers')) return { data: null, error: { code: 'P0001', message: 'Unknown table.', details: '' } };
+      const result = await rpc(name, args);
+      delete result.data.tables.questionnaire_answers;
+      return result;
+    };
+    expect((await entry(ids.projectA, WORD))).toMatchObject({ status: 'pending', answered: undefined });
+    expect(await code(s.questionnaireService.getQuestionnaire(ids.projectA))).toBe('NOT_CONFIGURED');
+    client.rpc = rpc;
+  });
+});
+
+describe('lists, checks and downloads', () => {
+  const unzip = async (scope) => unzipSync(new Uint8Array(await good(await s.downloadService.getBundle(scope)).blob.arrayBuffer()));
+  const names = async (filters) => good(await s.projectService.getProjects(filters)).map((project) => project.name);
+
+  it('filters projects', async () => {
+    as('admin');
+    expect(await names({ clientId: ids.clientA })).toEqual(['Project A']);
+    expect(await names({ query: 'project b' })).toEqual(['Project B']);
+    expect(await names({ memberId: ids.employee })).toEqual(['Project A']);
+    expect(await names({ query: 'no such project' })).toEqual([]);
+  });
+  it('checks boxes, links and files before anything is sent', async () => {
+    as('admin');
+    const client = good(await s.clientService.getClientById(ids.clientA));
+    const [year] = good(await s.fiscalYearService.getFiscalYears({ clientId: ids.clientA }));
+    const invalid = await s.clientService.saveClientInformation(client, year, { ...client, ...year, name: '', contactEmail: 'x', contactPhone: 'call me', endDate: '' });
+    expect(Object.keys(invalid.error.fields).sort()).toEqual(['contactEmail', 'contactPhone', 'endDate', 'name']);
+    as('employee');
+    const item = await entry(ids.projectA, 'README');
+    const before = [item.documents.length, fake.files.size];
+    expect(await code(s.documentService.uploadDocument(item.id, [pdf(), new File(['x'], 'run.exe')]))).toBe('VALIDATION');
+    expect((await s.documentService.addLink(item.id, { name: 'x', url: 'javascript:alert(1)' })).error.fields).toHaveProperty('url');
+    expect([(await entry(ids.projectA, 'README')).documents.length, fake.files.size]).toEqual(before);
+  });
+  it('lets a reviewer set each status by hand, and move the stage without touching documents', async () => {
+    as('admin');
+    const { id } = (await entries(ids.projectA)).find((item) => item.status === 'pending' && item.stageKey === STAGE.ARCHITECTURE);
+    const set = (...args) => s.checklistService.updateRequirementStatus(id, ...args);
+    expect(await code(set('reviewed'))).toBe('CONFLICT');
+    good(await set('notApplicable'));
+    good(await set('pending'));
+    const [file] = good(await s.documentService.uploadDocument(id, [pdf()]));
+    expect(await code(set('pending'))).toBe('CONFLICT');
+    expect((await set('revisionRequired')).error.fields).toHaveProperty('comment');
+    good(await set('revisionRequired', { comment: 'Add dates' }));
+    const before = await entries(ids.projectA);
+    const { stage } = good(await s.projectService.getProjectById(ids.projectA));
+    good(await s.projectService.updateProjectStage(ids.projectA, STAGE.CLOSURE));
+    expect(await entries(ids.projectA)).toEqual(before);
+    good(await s.projectService.updateProjectStage(ids.projectA, stage));
+    good(await s.documentService.deleteDocument(file.id));
+  });
+  it('builds ZIPs of the current files in the required folders, for every scope', async () => {
+    as('admin');
+    const item = await entry(ids.projectA, 'Test cases');
+    const [document] = good(await s.documentService.uploadDocument(item.id, [pdf('old.pdf')]));
+    good(await s.documentService.replaceDocument(document.id, pdf('new.pdf')));
+    const confidential = (await entries(ids.projectA)).find((other) => other.isConfidential && !other.isLink);
+    const [secret] = good(await s.documentService.uploadDocument(confidential.id, [pdf('secret.pdf')]));
+    const files = await unzip({ projectId: ids.projectA });
+    const paths = Object.keys(files);
+    expect(paths.every((path) => /^Client A\/FY A\/PRJ-0001 - Project A\/0[1-5] /.test(path))).toBe(true);
+    expect(strFromU8(files[paths.find((path) => path.endsWith('/new.pdf'))])).toBe('content');
+    expect(paths.some((path) => path.endsWith('/old.pdf'))).toBe(false);
+    expect(Object.keys(await unzip({ projectId: ids.projectA, stageKey: item.stageKey })).every((path) => path.includes(`/${STAGE_BY_KEY[item.stageKey].folder}/`))).toBe(true);
+    expect(Object.keys(await unzip({ requirementId: item.id })).some((path) => path.endsWith('/new.pdf'))).toBe(true);
+    expect(Object.keys(await unzip({ fiscalYearId: ids.yearA })).length).toBeGreaterThanOrEqual(paths.length);
+    expect(Object.keys(await unzip({ clientId: ids.clientA })).some((path) => path.includes('/Client Documents/'))).toBe(true);
+    as('employee');
+    expect(Object.keys(await unzip({ projectId: ids.projectA })).some((path) => path.endsWith('/secret.pdf'))).toBe(false);
+    as('admin');
+    for (const { id } of [document, secret]) good(await s.documentService.deleteDocument(id));
+  });
+  it('reports a file that is missing from storage, and never puts a placeholder in its place', async () => {
+    as('admin');
+    const item = await entry(ids.projectA, 'Test cases');
+    const [document] = good(await s.documentService.uploadDocument(item.id, [pdf('gone.pdf')]));
+    await database.pg.query('delete from storage.objects where name = $1', [document.currentVersion?.storageKey ?? (await database.pg.query('select storage_key from document_versions where id = $1', [document.currentVersionId])).rows[0].storage_key]);
+    expect(await code(s.downloadService.getVersionFile(document.id, document.currentVersionId))).toBe('NOT_FOUND');
+    expect(await code(s.downloadService.getBundle({ requirementId: item.id }))).toBe('NOT_FOUND');
+    good(await s.documentService.deleteDocument(document.id));
+  });
+  it('applies a changed role at once', async () => {
+    as('admin');
+    const { grants } = good(await s.permissionService.getPermissionMatrix());
+    good(await s.permissionService.updatePermissionMatrix({ ...grants, employee: [] }));
+    as('employee');
+    expect(await names()).toEqual([]);
+    as('admin');
+    good(await s.permissionService.updatePermissionMatrix(grants));
+  });
+});
+
+describe('when Supabase does not answer', () => {
+  it('returns an error for every read and write, never other data', async () => {
+    as('admin');
+    const { client } = holder;
+    const { rpc } = client;
+    client.rpc = async () => ({ data: null, error: { code: '', message: 'TypeError: Failed to fetch', details: '' } });
+    try {
+      for (const result of [
+        await s.authService.getCurrentAccess(), await s.dashboardService.getDashboard(), await s.projectService.getProjects(), await s.clientService.getClients(),
+        await s.documentService.getAllDocuments(), await s.employeeService.getEmployees(), await s.clientService.createClient({ name: 'x' }),
+        await s.projectService.updateProject(ids.projectA, { objectives: 'x' }), await s.clientService.deleteClient(ids.clientA),
+      ]) {
+        expect(result).toMatchObject({ ok: false, error: { code: 'NETWORK' } });
+        expect(result).not.toHaveProperty('data');
+      }
+    } finally { client.rpc = rpc; }
+    expect((await s.projectService.getProjects()).ok).toBe(true); // works again without a restart
+  });
+  it('does not mistake a session that could not be renewed for being signed out', async () => {
+    const { auth } = holder.client;
+    const { getSession } = auth;
+    auth.getSession = async () => ({ data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0 } });
+    expect(await code(s.authService.getCurrentAccess())).toBe('NETWORK');
+    auth.getSession = async () => ({ data: { session: null }, error: { name: 'AuthApiError', status: 400 } });
+    expect((await s.authService.getCurrentAccess())).toMatchObject({ ok: true, data: null });
+    auth.getSession = getSession;
   });
 });

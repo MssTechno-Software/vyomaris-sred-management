@@ -23,7 +23,7 @@ export const PROJECT_ACTIONS = [
   { id: PROJECT_ACTION.VIEW_NOTES, label: 'View project notes' },
   { id: PROJECT_ACTION.ADD_NOTES, label: 'Add project notes' },
   { id: PROJECT_ACTION.VIEW_QUESTIONNAIRE, label: 'View the SR&ED questionnaire' },
-  { id: PROJECT_ACTION.UPLOAD_QUESTIONNAIRE, label: 'Upload questionnaire documents' },
+  { id: PROJECT_ACTION.UPLOAD_QUESTIONNAIRE, label: 'Answer the questionnaire and upload its documents' },
   { id: PROJECT_ACTION.CHANGE_STAGE, label: 'Change the Kanban stage' },
 ];
 

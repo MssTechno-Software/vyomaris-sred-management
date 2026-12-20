@@ -1,7 +1,6 @@
 /**
- * HTTP adapter for the future backend. Nothing calls it yet, and no endpoints are assumed.
- * It resolves to the same envelope as the mock layer, so a service can switch to
- * `httpClient.get('/…')` without any change to hooks or components.
+ * HTTP client for a separate API. Nothing calls it: all data comes from Supabase.
+ * It resolves to the same envelope as the services.
  */
 import { env } from '@/config';
 import { ERROR_CODE, ServiceError, fail, ok } from '@/lib/result';

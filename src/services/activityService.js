@@ -1,5 +1,5 @@
 import { PERMISSION } from '@/config';
-import { requireAllowed } from '@/data/mock/mockAction';
+import { requireAllowed } from '@/data/checks';
 import { readAction } from '@/data/source';
 import { canViewClient, canViewProject, canViewRequirement, hasPermission } from '@/domain/permissions';
 

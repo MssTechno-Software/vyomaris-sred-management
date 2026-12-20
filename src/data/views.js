@@ -1,10 +1,9 @@
 /**
- * Rows plus the related names and counts screens need. Works over any source with `list` and `get`:
- * the demo database, or the rows Supabase returned for the signed-in person.
+ * Rows plus the related names and counts screens need, over the rows Supabase returned for the signed-in person.
  */
-import { ITEM_BY_NUMBER, STAGE_BY_KEY, isClientInformation } from '@/config';
+import { ITEM_BY_NUMBER, QUESTION_BY_KEY, STAGE_BY_KEY, isClientInformation, isWordQuestionnaire } from '@/config';
 import { canViewProject, canViewRequirement } from '@/domain/permissions';
-import { countRequirements, missingClientInformation, requirementStatus } from '@/domain/workflow';
+import { countRequirements, isAnswered, missingClientInformation, questionnaireProgress, requirementStatus } from '@/domain/workflow';
 
 export function createViews(db) {
   const userRef = (id) => {
@@ -53,14 +52,26 @@ export function createViews(db) {
   const documentsOf = (entityType, entityId) =>
     db.list('documents', (doc) => doc.entityType === entityType && doc.entityId === entityId).map(documentView);
 
+  /** Undefined for people who may see the client's name only, because they cannot tell. */
   function hasClientInformation(projectId) {
     const project = db.get('projects', projectId);
-    return !missingClientInformation(db.get('clients', project.clientId), db.get('fiscalYears', project.fiscalYearId)).length;
+    const client = db.get('clients', project.clientId);
+    return client && 'businessNumber' in client ? !missingClientInformation(client, db.get('fiscalYears', project.fiscalYearId)).length : undefined;
+  }
+  /** How much of the questionnaire is answered. Undefined when the answers were not read. */
+  function answeredOf(projectId) {
+    if (!db.has('questionnaireAnswers')) return undefined;
+    /** The checklist reads only which questions have an answer. With the text, its length is checked too. */
+    const rows = db.list('questionnaireAnswers', (row) => row.projectId === projectId && (row.answer === undefined || (QUESTION_BY_KEY[row.questionKey] && isAnswered(row.questionKey, row.answer))));
+    const project = db.get('projects', projectId);
+    return questionnaireProgress(project, db.get('fiscalYears', project.fiscalYearId), rows.map((row) => row.questionKey));
   }
   function requirementView(requirement) {
+    const answered = isWordQuestionnaire(requirement) ? answeredOf(requirement.projectId) : undefined;
+    const isComplete = isClientInformation(requirement) ? hasClientInformation(requirement.projectId) : answered && answered.done === answered.total;
     const documents = documentsOf('requirement', requirement.id);
     return {
-      ...requirementWithStage(requirement), documents, status: requirementStatus(requirement, documents, isClientInformation(requirement) && hasClientInformation(requirement.projectId)),
+      ...requirementWithStage(requirement), documents, answered, status: requirementStatus(requirement, documents, isComplete),
       commentCount: db.list('notes', (note) => note.entityType === 'requirement' && note.entityId === requirement.id).length,
     };
   }

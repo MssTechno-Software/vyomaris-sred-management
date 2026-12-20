@@ -10,6 +10,8 @@ import './styles/layout.css';
 import './styles/pages.css';
 import './styles/login.css';
 import { App } from './App';
+import { env } from './config';
+import { ConfigurationError } from './components/shared/ConfigurationError';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
@@ -18,15 +20,17 @@ import { createQueryClient } from './lib/queryClient';
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
-      <QueryClientProvider client={createQueryClient()}>
-        <BrowserRouter>
-          <ToastProvider>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </ToastProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+      {env.problems.length ? <ConfigurationError problems={env.problems} /> : (
+        <QueryClientProvider client={createQueryClient()}>
+          <BrowserRouter>
+            <ToastProvider>
+              <AuthProvider>
+                <App />
+              </AuthProvider>
+            </ToastProvider>
+          </BrowserRouter>
+        </QueryClientProvider>
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

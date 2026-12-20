@@ -1,5 +1,5 @@
 /**
- * The only place permission rules live. UI and mock services both call these functions.
+ * The only place permission rules live. The interface and the services both call these functions.
  *
  * This decides what the interface offers. It is not security: anyone can alter code running
  * in their own browser, so a backend must check every one of these rules again by itself.

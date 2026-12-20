@@ -19,7 +19,7 @@ export function toServiceError(error) {
   try { detail = JSON.parse(error.details); } catch { /* not one of ours */ }
   if (detail?.code) return new ServiceError(detail.code, error.message, detail.fields);
   if (SESSION_ENDED.has(error.code)) return new ServiceError(ERROR_CODE.UNAUTHENTICATED, 'Your session has ended. Sign in again.');
-  if (error.code === 'PGRST202' || error.code === 'PGRST205') return new ServiceError(ERROR_CODE.NOT_CONFIGURED, 'The database is not set up yet. Apply the migrations in supabase/migrations.');
+  if (error.code === 'PGRST202' || error.code === 'PGRST205' || error.message === 'Unknown table.') return new ServiceError(ERROR_CODE.NOT_CONFIGURED, 'The database is not set up yet. Apply the migrations in supabase/migrations.');
   if (error.code === '22P02') return new ServiceError(ERROR_CODE.NOT_FOUND, 'This does not exist, or you do not have access to it.');
   if (/^23/.test(error.code ?? '')) return new ServiceError(ERROR_CODE.CONFLICT, 'This change conflicts with existing data. Check the values and try again.');
   if (!error.code) return new ServiceError(ERROR_CODE.NETWORK, 'Could not reach the server. Check your connection.');

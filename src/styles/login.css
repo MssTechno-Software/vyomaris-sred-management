@@ -41,14 +41,6 @@
 .login-field .input { min-height: 48px; padding-left: 42px; background: var(--subtle); }
 .login-field .input:focus { background: var(--surface); }
 .login-sheet form > .button { min-height: 48px; margin-top: 4px; font-size: 1rem; }
-.demo-accounts h3 { font-size: 1rem; }
-.demo-accounts p { margin: 2px 0 14px; color: var(--text-2); font-size: .9375rem; }
-.demo-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.demo-roles button { display: grid; align-content: start; gap: 3px; padding: 14px; border: 1px solid transparent; border-radius: 10px; background: rgb(255 255 255 / .72); line-height: 1.35; text-align: left; transition: background var(--fast), border-color var(--fast); }
-.demo-roles button:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
-.demo-roles svg { margin-bottom: 8px; color: var(--accent); }
-.demo-roles strong { font-size: .9375rem; font-weight: 600; }
-.demo-roles span { color: var(--text-2); font-size: .8125rem; }
 @media (max-width: 900px) {
   .login { grid-template-columns: 1fr; }
   .login-desk { align-content: start; padding: 32px 28px 40px 20px; }
@@ -62,7 +54,4 @@
 @media (max-width: 480px) {
   .login-sheet form { padding: 24px 20px 26px; }
   .login-tab { padding-left: 20px; }
-  .demo-roles { grid-template-columns: 1fr; }
-  .demo-roles button { grid-template-columns: 20px 1fr; column-gap: 12px; }
-  .demo-roles svg { grid-row: span 2; align-self: center; margin: 0; }
 }

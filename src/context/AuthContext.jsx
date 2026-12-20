@@ -11,7 +11,7 @@ const forgetData = (queryClient) => queryClient.removeQueries({ predicate: (quer
 
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
-  const { data: access = null, isPending } = useServiceQuery(['access'], authService.getCurrentAccess, { staleTime: Infinity });
+  const { data: access = null, isPending, error, refetch } = useServiceQuery(['access'], authService.getCurrentAccess, { staleTime: Infinity });
 
   useEffect(() => authService.onSignedOut(() => {
     queryClient.setQueryData(['access'], null);
@@ -22,6 +22,9 @@ export function AuthProvider({ children }) {
     access,
     user: access?.user ?? null,
     isLoading: isPending,
+    /** Set when it is not known whether someone is signed in, because Supabase did not answer. */
+    error,
+    retry: refetch,
     can: (permission) => hasPermission(access, permission),
     async login(credentials) {
       const result = await authService.login(credentials);
@@ -36,7 +39,7 @@ export function AuthProvider({ children }) {
       queryClient.setQueryData(['access'], null);
       forgetData(queryClient);
     },
-  }), [access, isPending, queryClient]);
+  }), [access, isPending, error, refetch, queryClient]);
 
   return <AuthContext value={value}>{children}</AuthContext>;
 }

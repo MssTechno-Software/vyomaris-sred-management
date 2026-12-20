@@ -8,7 +8,8 @@ const isOffline = (error) => error.name === 'AuthRetryableFetchError' || !error.
 
 /** @returns {Promise<import('@/models').Access|null>} null without a session, or when the person has no active profile */
 export async function loadAccess() {
-  const { data } = await requireClient().auth.getSession();
+  const { data, error: sessionError } = await requireClient().auth.getSession();
+  if (!data.session && sessionError && isOffline(sessionError)) throw unreachable(); // signed in, but the session could not be renewed
   if (!data.session) return null;
   try {
     return await rpc('get_access');

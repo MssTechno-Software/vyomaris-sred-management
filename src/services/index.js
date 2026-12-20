@@ -4,6 +4,7 @@ export { fiscalYearService } from './fiscalYearService';
 export { projectService } from './projectService';
 export { projectIdeaService } from './projectIdeaService';
 export { checklistService } from './checklistService';
+export { questionnaireService } from './questionnaireService';
 export { documentService } from './documentService';
 export { downloadService } from './downloadService';
 export { employeeService } from './employeeService';

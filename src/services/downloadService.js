@@ -1,14 +1,13 @@
 import { strToU8, zipSync } from 'fflate';
-import { ITEM_BY_NUMBER, PERMISSION, REQUIREMENT_STATUS_BY_ID, STAGE_BY_KEY, isClientInformation } from '@/config';
-import { requireAllowed, requireNoConflict } from '@/data/mock/mockAction';
+import { ITEM_BY_NUMBER, PERMISSION, REQUIREMENT_STATUS_BY_ID, STAGE_BY_KEY, isAnsweredInApp } from '@/config';
+import { requireAllowed, requireNoConflict } from '@/data/checks';
 import { PROJECT_TABLES, readAction } from '@/data/source';
 import { canDownloadDocument, canViewClient, canViewProject, documentAbilities, hasPermission } from '@/domain/permissions';
 import { plural } from '@/lib/format';
-import { ERROR_CODE, ServiceError, ok } from '@/lib/result';
+import { ok } from '@/lib/result';
+import { QUESTIONNAIRE_TABLES, loadQuestionnaire } from './questionnaireService';
 
 const ALL_TABLES = [...PROJECT_TABLES, 'projectIdeas'];
-const isSample = (version) => version.storageKey?.startsWith('sample/');
-const sampleText = (document, version) => `Sample placeholder\n\nDocument: ${document.name}\nFile name: ${version.fileName}\nVersion: ${version.versionNumber}\n\nThis is demo data, so there is no real file behind it.\nUpload your own file to see a real preview and download.\n`;
 
 /** Names safe on Windows and macOS, with no path separators. */
 const safeName = (text) => text.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 90) || 'Untitled';
@@ -20,9 +19,7 @@ async function fileEntry({ readFile }, document) {
   const version = document.currentVersion;
   if (document.kind === 'link') return [`${safeName(document.name)}.url`, strToU8(`[InternetShortcut]\r\nURL=${version.url}\r\n`)];
   const file = await readFile(version);
-  if (file) return [safeName(version.fileName), new Uint8Array(await file.arrayBuffer())];
-  const text = isSample(version) ? sampleText(document, version) : `${version.fileName} was uploaded in an earlier demo session and is no longer available. Upload it again.\n`;
-  return [`${safeName(version.fileName)}.txt`, strToU8(text)];
+  return [safeName(version.fileName), new Uint8Array(await file.arrayBuffer())];
 }
 
 /** Adds documents under a folder, numbering any repeated names. Only current versions are exported. */
@@ -59,8 +56,8 @@ function requireProject({ access, requireFound }, id) {
 
 export const downloadService = {
   /**
-   * Content of one document version: {blob, fileName, isSample}. Pass the document it was opened from.
-   * A backend would return a short-lived signed URL or stream the file.
+   * Content of one document version: {blob, fileName}. Pass the document it was opened from.
+   * A file that is missing from storage is an error, never a placeholder.
    */
   getVersionFile: readAction(ALL_TABLES, async ({ access, db, views, requireFound, readFile }, documentId, versionId) => {
     const document = requireFound('documents', documentId, 'document');
@@ -69,12 +66,7 @@ export const downloadService = {
     const currentVersionId = views.documentView(document).currentVersion.id;
     requireAllowed(abilities.download && version.documentId === (document.sourceDocumentId ?? document.id));
     requireAllowed(version.id === currentVersionId || abilities.history, 'Only administrators can open earlier versions.');
-    const file = await readFile(version);
-    if (file) return { blob: file, fileName: version.fileName, isSample: false };
-    if (!isSample(version)) {
-      throw new ServiceError(ERROR_CODE.NOT_FOUND, 'This demo keeps uploads only until you reload or sign out. Upload the file again to open it.');
-    }
-    return { blob: new Blob([sampleText(document, version)], { type: 'text/plain' }), fileName: `${version.fileName}.txt`, isSample: true };
+    return { blob: await readFile(version), fileName: version.fileName };
   }),
 
   /**
@@ -109,11 +101,21 @@ export const downloadService = {
     return ok({ blob: new Blob([zipSync(entries, { level: 1 })], { type: 'application/zip' }), fileName: `${slug(name)}.zip` }, `${plural(count, 'file')} downloaded as a ZIP.`);
   }),
 
+  /** The questionnaire with its saved answers, as an editable Word document. `chosenKeys` are questions to add to those it always has. */
+  getQuestionnaireDocument: readAction(QUESTIONNAIRE_TABLES, async (context, projectId, chosenKeys = []) => {
+    const { project, requirement, answers } = loadQuestionnaire(context, projectId);
+    requireAllowed(canDownloadDocument(context.access, project, requirement), 'You do not have permission to download this questionnaire.');
+    const { createQuestionnaireDocument } = await import('@/lib/questionnaireDocument'); // large, so only loaded when needed
+    const blob = await createQuestionnaireDocument(answers, chosenKeys);
+    const name = safeName(`${project.code} ${project.name}`);
+    return ok({ blob, fileName: `${name} - ${safeName(project.fiscalYear.label)} - SR&ED Project Documentation.docx` }, 'Word document downloaded.');
+  }, (projectId) => projectId),
+
   getChecklistReport: readAction(PROJECT_TABLES, (context, projectId) => {
     const project = requireProject(context, projectId);
     const rows = [['Stage', 'Item', 'Requirement', 'Required', 'Status', 'Documents']];
     context.views.stagesWithRequirements(context.access, project).forEach((stage) => stage.requirements.forEach((entry) => rows.push([
-      stage.label, `Item ${entry.itemNumber}`, entry.title, entry.isRequired ? 'Required' : 'If applicable', isClientInformation(entry) && !entry.documents.length && entry.status === 'reviewed' ? 'Complete' : REQUIREMENT_STATUS_BY_ID[entry.status].label,
+      stage.label, `Item ${entry.itemNumber}`, entry.title, entry.isRequired ? 'Required' : 'If applicable', isAnsweredInApp(entry) && entry.status === 'reviewed' ? 'Complete' : REQUIREMENT_STATUS_BY_ID[entry.status].label,
       entry.documents.map((doc) => doc.currentVersion.url ?? doc.currentVersion.fileName).join('; '),
     ])));
     const csv = `\uFEFF${rows.map((cells) => cells.map(csvCell).join(',')).join('\r\n')}`;
